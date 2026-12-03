@@ -30,6 +30,8 @@ type Point = {
   udp?: number | null
   /** 进程总数（同一个历史桶的 `procs`；老 hub 的桶同样可能没有这个键）。 */
   procs?: number | null
+  /** 交换分区已用（hub 的历史桶带着 `swap_used`；老 hub 没有这个键）。 */
+  swap_used?: number | null
 }
 // `latency` is the bucket's median round trip, null when every probe in it timed
 // out. `band` is the range its answers spanned, absent when they spanned nothing.
@@ -222,12 +224,15 @@ function cpuLine(node: Node): string {
  * 详情页头部的一格实时读数：表名、读数（加粗）、一行灰字补充，可选一根用量条。
  * `pct` 不传 = 这格没有条（网速、流量、连接）；传 null = 有条但不知道用量（轨道留空）。
  */
-function Stat({ label, value, sub, pct, title }: {
+function Stat({ label, value, sub, pct, title, sub2, pct2 }: {
   label: string
   value: string
   sub?: string
   pct?: number | null
   title?: string
+  /** 第二行小字 + 第二根细条（1.17.0：内存那格用来摆交换分区）。 */
+  sub2?: string
+  pct2?: number | null
 }) {
   return (
     <div className="min-w-0 rounded-xl border bg-card px-3 py-2.5" title={title}>
@@ -243,6 +248,19 @@ function Stat({ label, value, sub, pct, title }: {
             />
           )}
         </div>
+      )}
+      {sub2 && (
+        <>
+          <div className="tnum mt-1.5 truncate text-xs text-muted-foreground" title={sub2}>{sub2}</div>
+          {pct2 !== undefined && pct2 !== null && (
+            <div className="mt-1 h-[2px] w-full overflow-hidden rounded-full bg-muted">
+              <div
+                className="h-full rounded-full transition-[width] duration-500"
+                style={{ width: `${Math.min(100, Math.max(0, pct2))}%`, background: usageColor(pct2) }}
+              />
+            </div>
+          )}
+        </>
       )}
     </div>
   )
@@ -453,6 +471,13 @@ export function NodeDetail({ node, historyDays }: {
     [pingSeries],
   )
   const isHidden = (id: number) => hiddenProbes.includes(id) || (deadProbes.has(id) && !revealed.includes(id))
+  // 内存图的 series（1.17.0）：有交换分区就多一条虚线；身份随语言与「有没有交换分区」变。
+  const hasSwap = !!swapTotal && metricRows.some((r) => typeof r.swap_used === "number")
+  const memSeries = useMemo<ChartSeries[]>(
+    () => hasSwap ? [...S.mem, { key: "swap_used", name: tr("交换分区", "Swap"), color: "var(--chart-9)", dash: "4 3" }] : S.mem,
+    [S, hasSwap],
+  )
+
   // 资源面板标题右边那串（1.16.0）：这段时间的平均 / 峰值；网速给累计流量。随语言重算。
   const stats = useMemo(() => {
     const avgPeak = (vals: (number | null | undefined)[], fmt: (v: number) => string) => {
@@ -467,7 +492,11 @@ export function NodeDetail({ node, historyDays }: {
       conn: ((x) => (x ? `TCP ${x}` : ""))(avgPeak(metricRows.map((r) => r.tcp), (v) => String(Math.round(v)))),
       procs: avgPeak(metricRows.map((r) => r.procs), (v) => String(Math.round(v))),
       cpu: avgPeak(metricRows.map((r) => r.cpu), (v) => `${v.toFixed(1)}%`),
-      mem: avgPeak(metricRows.map((r) => r.mem_used), (v) => bytes(v)),
+      mem: [
+        avgPeak(metricRows.map((r) => r.mem_used), (v) => bytes(v)),
+        // 交换分区峰值（1.17.0）：只在用过时才写。
+        ((pk) => (pk ? tr(`交换峰值 ${bytes(pk)}`, `swap peak ${bytes(pk)}`) : ""))(windowStats(metricRows.map((r) => r.swap_used)).peak),
+      ].filter(Boolean).join(" · "),
       disk: disk.last === null ? "" : tr(`已用 ${bytes(disk.last)}`, `used ${bytes(disk.last)}`),
     }
     // oxlint-disable-next-line react-hooks/exhaustive-deps
@@ -611,7 +640,10 @@ export function NodeDetail({ node, historyDays }: {
             value={memTotal > 0 ? `${percent(m.mem_used, memTotal).toFixed(0)}%` : "—"}
             pct={memTotal > 0 ? percent(m.mem_used, memTotal) : null}
             sub={memTotal > 0 ? pair(m.mem_used, memTotal) : ""}
-            title={swapTotal ? tr(`交换分区 ${pair(m.swap_used ?? 0, swapTotal)}`, `Swap ${pair(m.swap_used ?? 0, swapTotal)}`) : swapTotal === 0 ? tr("没有交换分区", "No swap") : undefined}
+            title={swapTotal === 0 ? tr("没有交换分区", "No swap") : undefined}
+            // 交换分区（1.17.0）：有就摆在第二行，带一根细条（满了会变红 —— 内存吃紧时最先看到的就是它）。
+            sub2={swapTotal ? `${tr("交换", "Swap")} ${percent(m.swap_used ?? 0, swapTotal).toFixed(0)}% · ${pair(m.swap_used ?? 0, swapTotal)}` : undefined}
+            pct2={swapTotal ? percent(m.swap_used ?? 0, swapTotal) : undefined}
           />
           <Stat
             label={tr("硬盘", "Disk")}
@@ -911,9 +943,9 @@ export function NodeDetail({ node, historyDays }: {
             {memTotal > 0 ? (
               <TimeChart
                 rows={metricRows}
-                series={S.mem}
+                series={memSeries}
                 hours={hours}
-                top={memTotal}
+                top={Math.max(memTotal, swapTotal ?? 0)}
                 yFormat={axisBytes}
                 format={(v) => bytes(v)}
                 label={tr("内存使用量走势", "Memory usage over time")}
