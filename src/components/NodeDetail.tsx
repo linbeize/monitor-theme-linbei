@@ -5,6 +5,8 @@ import { usageColor } from "@/components/Meter"
 import { LOSS_SCALE, lossColor, TimeChart, type ChartSeries } from "@/components/Chart"
 import { PingTooltip } from "@/components/ChartTooltip"
 import { LatencyHeatmap } from "@/components/LatencyHeatmap"
+import { Billing } from "@/components/Billing"
+import { robustMax, windowStats, windowTotal } from "@/lib/robust"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Country, deployed, offlineSeconds } from "@/components/NodeCard"
@@ -114,7 +116,7 @@ const TABS = [
  * `fill`：图那一层改成「吃掉卡里剩下的高度」（网络延迟那一块：整卡被钉在一屏以内，图 `flex-1`），
  * 默认那档仍是写死的 `h-40`（Recharts 的 ResponsiveContainer 需要一个有尺寸的父亲，别让它自己去猜）。
  */
-function Panel({ title, children, fill = false }: { title: string; children: React.ReactNode; fill?: boolean }) {
+function Panel({ title, children, fill = false, extra }: { title: string; children: React.ReactNode; fill?: boolean; extra?: string }) {
   return (
     <section
       className={
@@ -126,7 +128,11 @@ function Panel({ title, children, fill = false }: { title: string; children: Rea
     >
       {/* ★层级：节点名是 h2，面板标题就该是 h3。原来写死 h4，列表页 h1 → 卡片 h3、
           详情页 h2 → h4 都是跳级（2026-10-20 审出，axe 的 heading-order）。 */}
-      <h3 className="mb-2 shrink-0 text-xs font-medium text-muted-foreground">{title}</h3>
+      {/* 标题右边那串（1.16.0）：这段时间的平均 / 峰值 / 累计 —— 不用悬停也知道整段的大概。 */}
+      <div className="mb-2 flex shrink-0 items-baseline justify-between gap-3">
+        <h3 className="text-xs font-medium text-muted-foreground">{title}</h3>
+        {extra && <span className="tnum truncate text-[11px] text-muted-foreground/80" title={extra}>{extra}</span>}
+      </div>
       <div className={fill ? "min-h-0 w-full flex-1 text-muted-foreground" : "h-40 w-full text-muted-foreground"}>
         {children}
       </div>
@@ -296,6 +302,9 @@ export function NodeDetail({ node, historyDays }: {
   // Probes switched off. Hiding a slow one is what makes the fast ones readable,
   // as the axis rescales to what remains.
   const [hiddenProbes, setHiddenProbes] = useState<number[]>([])
+  // ★1.16.0：整段一个包都没回的线路（例如没配好的 IPv6 探测）默认不画 —— 点它那一行才显示。
+  //   `revealed` 记访客主动点开过的。
+  const [revealed, setRevealed] = useState<number[]>([])
   const [data, setData] = useState<{ metrics: Point[]; ping: PingPoint[]; probes: Probes; loss?: Loss } | null>(null)
   // Retained rather than folded into an empty result: a refused request and an
   // empty window are different answers, and the hub has reason to refuse this one
@@ -427,7 +436,8 @@ export function NodeDetail({ node, historyDays }: {
       // 0-0.4 and render every scheduler blip as a peak. Capped at 100.
       cpu: axisTop(max((m) => m.cpu), 4, 10, 100),
       // Base 1024, so the steps are round in the unit `axisBytes` prints.
-      rate: axisTop(max((m) => Math.max(m.net_rx, m.net_tx)), 1024, 1024),
+      // ★1.16.0：取 98% 分位而不是最大值 —— 一次尖峰不再把整段压成贴地的线；被裁掉的点在图顶标三角。
+      rate: axisTop(robustMax(metricRows.flatMap((m) => [m.net_rx, m.net_tx])), 1024, 1024),
       // ★2026-10-16（TCP / UDP 面板）：连接条数没有容量可比 —— 取窗口里两条线的最大值为准；
       //   下限 4（空窗 / 老 hub 缺键时轴也站得住），不封顶（流量大的机器 tcp 上千是常态）。
       // ★（同轮审出）连接数是计数，四分刻度不能带 x.5：axisTop 的阶梯含 1.5 / 2.5 / 7.5，
@@ -438,9 +448,34 @@ export function NodeDetail({ node, historyDays }: {
     }
   }, [metricRows])
 
+  const deadProbes = useMemo(
+    () => new Set(pingSeries.filter((s) => s.points.length > 0 && s.points.every((p) => p.latency === null)).map((s) => s.id)),
+    [pingSeries],
+  )
+  const isHidden = (id: number) => hiddenProbes.includes(id) || (deadProbes.has(id) && !revealed.includes(id))
+  // 资源面板标题右边那串（1.16.0）：这段时间的平均 / 峰值；网速给累计流量。随语言重算。
+  const stats = useMemo(() => {
+    const avgPeak = (vals: (number | null | undefined)[], fmt: (v: number) => string) => {
+      const w = windowStats(vals)
+      return w.avg === null || w.peak === null ? "" : tr(`平均 ${fmt(w.avg)} · 峰值 ${fmt(w.peak)}`, `avg ${fmt(w.avg)} · peak ${fmt(w.peak)}`)
+    }
+    const down = windowTotal(metricRows, (r) => r.net_rx)
+    const up = windowTotal(metricRows, (r) => r.net_tx)
+    const disk = windowStats(metricRows.map((r) => r.disk_used))
+    return {
+      rate: down || up ? tr(`这段时间 ↓ ${bytes(down)} · ↑ ${bytes(up)}`, `this range ↓ ${bytes(down)} · ↑ ${bytes(up)}`) : "",
+      conn: ((x) => (x ? `TCP ${x}` : ""))(avgPeak(metricRows.map((r) => r.tcp), (v) => String(Math.round(v)))),
+      procs: avgPeak(metricRows.map((r) => r.procs), (v) => String(Math.round(v))),
+      cpu: avgPeak(metricRows.map((r) => r.cpu), (v) => `${v.toFixed(1)}%`),
+      mem: avgPeak(metricRows.map((r) => r.mem_used), (v) => bytes(v)),
+      disk: disk.last === null ? "" : tr(`已用 ${bytes(disk.last)}`, `used ${bytes(disk.last)}`),
+    }
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [metricRows, lang])
+
   const shownProbes = useMemo(
-    () => pingSeries.filter((s) => !hiddenProbes.includes(s.id)),
-    [pingSeries, hiddenProbes],
+    () => pingSeries.filter((s) => !(hiddenProbes.includes(s.id) || (deadProbes.has(s.id) && !revealed.includes(s.id)))),
+    [pingSeries, hiddenProbes, deadProbes, revealed],
   )
   // 热力图的输入：可见线路各自的逐桶数据（身份随 shownProbes 变，避免每帧重算网格）。
   const heatSeries = useMemo(
@@ -598,6 +633,8 @@ export function NodeDetail({ node, historyDays }: {
         </div>
       )}
 
+      <Billing node={node} />
+
       <div className="space-y-2 border-t border-border/70 pt-4">
         <div className="flex gap-1">
           {TABS.map((tb) => (
@@ -683,6 +720,7 @@ export function NodeDetail({ node, historyDays }: {
               ) : (
                 <TimeChart
                   wheelZoom
+                  robust
                   rows={pingRows}
                   series={latencySeries}
                   hours={hours}
@@ -727,15 +765,17 @@ export function NodeDetail({ node, historyDays }: {
                 </thead>
                 <tbody>
                   {pingSeries.map((s) => {
-                    const shown = !hiddenProbes.includes(s.id)
+                    const shown = !isHidden(s.id)
                     const st = pingStatsById.get(s.id)
                     const toggle = () =>
-                      setHiddenProbes((h) => (shown ? [...h, s.id] : h.filter((id) => id !== s.id)))
+                      shown
+                        ? (setHiddenProbes((h) => [...h, s.id]), setRevealed((r) => r.filter((id) => id !== s.id)))
+                        : (setHiddenProbes((h) => h.filter((id) => id !== s.id)), setRevealed((r) => [...r, s.id]))
                     return (
                       <tr
                         key={s.id}
                         onClick={toggle}
-                        onDoubleClick={() => setHiddenProbes(pingSeries.filter((p) => p.id !== s.id).map((p) => p.id))}
+                        onDoubleClick={() => { setHiddenProbes(pingSeries.filter((p) => p.id !== s.id).map((p) => p.id)); setRevealed([s.id]) }}
                         title={tr("单击显示/隐藏，双击只看这一条", "Click to show/hide, double-click to isolate")}
                         className={`cursor-pointer select-none border-t transition-opacity hover:bg-muted/50 [&>td]:px-1.5 [&>td]:py-1 [&>td]:text-right ${
                           shown ? "" : "opacity-40"
@@ -810,7 +850,7 @@ export function NodeDetail({ node, historyDays }: {
               其后 进程 / CPU / 内存 / 硬盘（进程卡 2026-10-30 加、照站长要求排在 CPU 之前）。 */}
           {/* A rate has no total to be a fraction of, so this one climbs the
               ladder like CPU rather than pinning to a capacity. */}
-          <Panel title={tr("网络速率", "Network speed")}>
+          <Panel title={tr("网络速率", "Network speed")} extra={stats.rate}>
             <TimeChart
               rows={metricRows}
               series={S.rate}
@@ -827,7 +867,7 @@ export function NodeDetail({ node, historyDays }: {
               （TCP 蓝 / UDP 粉）。数据就在同一次历史指标（metrics）响应的 `tcp / udp` 两列里
               （hub 1.4.x 的 metrics 桶实测带这两个键）。口径与其余几张同款、
               只是不填面积：连接数是计数，不是「占了多少容量」。 */}
-          <Panel title={tr("TCP / UDP 连接", "TCP / UDP connections")}>
+          <Panel title={tr("TCP / UDP 连接", "TCP / UDP connections")} extra={stats.conn}>
             <TimeChart
               rows={metricRows}
               series={S.conn}
@@ -840,7 +880,7 @@ export function NodeDetail({ node, historyDays }: {
           {/* ★2026-10-30 与 rakugaki 1.20.0 同轮新增：进程总数走势。hub 只上报进程**数**
               （`procs`），没有逐进程的列表 —— 所以这张画的是条数，口径与「TCP / UDP 连接」同款：
               计数不填面积、轴顶取窗口峰值并补到 4 的倍数。标题右端就是当前值。 */}
-          <Panel title={m && typeof m.procs === "number" ? `${tr("进程", "Processes")} · ${m.procs}` : tr("进程", "Processes")}>
+          <Panel title={m && typeof m.procs === "number" ? `${tr("进程", "Processes")} · ${m.procs}` : tr("进程", "Processes")} extra={stats.procs}>
             <TimeChart
               rows={metricRows}
               series={S.procs}
@@ -850,7 +890,7 @@ export function NodeDetail({ node, historyDays }: {
             />
           </Panel>
 
-          <Panel title="CPU">
+          <Panel title="CPU" extra={stats.cpu}>
             <TimeChart
               rows={metricRows}
               series={S.cpu}
@@ -867,7 +907,7 @@ export function NodeDetail({ node, historyDays }: {
               own maximum, which is what an area chart does by default, puts
               127 MB of a 457 MB box at the top of the panel. The size is in the
               title because the axis top is claiming it. */}
-          <Panel title={memTotal > 0 ? `${tr("内存", "Memory")} · ${bytes(memTotal)}` : tr("内存", "Memory")}>
+          <Panel title={memTotal > 0 ? `${tr("内存", "Memory")} · ${bytes(memTotal)}` : tr("内存", "Memory")} extra={stats.mem}>
             {memTotal > 0 ? (
               <TimeChart
                 rows={metricRows}
@@ -888,7 +928,7 @@ export function NodeDetail({ node, historyDays }: {
           {/* The disk it is filling, for the same reason as memory: a node
               using 2.7% of its disk draws along the top of the panel when the
               axis tracks the window's own maximum. */}
-          <Panel title={diskTotal > 0 ? `${tr("硬盘", "Disk")} · ${bytes(diskTotal)}` : tr("硬盘", "Disk")}>
+          <Panel title={diskTotal > 0 ? `${tr("硬盘", "Disk")} · ${bytes(diskTotal)}` : tr("硬盘", "Disk")} extra={stats.disk}>
             {diskTotal > 0 ? (
               <TimeChart
                 rows={metricRows}

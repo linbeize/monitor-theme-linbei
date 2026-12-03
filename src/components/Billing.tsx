@@ -1,0 +1,83 @@
+import { usageColor } from "@/components/Meter"
+import type { Node } from "@/lib/api"
+import { CYCLE_MONTHS } from "@/lib/cost"
+import { bytes, cycleShort, money, pair, percent } from "@/lib/format"
+import { useRates } from "@/lib/fx"
+import { t as tr } from "@/lib/i18n"
+import { daysLeft, EXPIRING_DAYS, URGENT_DAYS } from "@/lib/overview"
+import { monthUsage } from "@/components/NodeCard"
+
+/**
+ * 详情页的账单行（1.16.0）：价格 / 到期 / 剩余价值 / 本月流量。原来这些只在首页卡片的底注里，
+ * 点进详情反而看不到。一项都没有（免费、没填到期、不限流量）时整行不画。
+ *
+ * 剩余价值 = 价格 × 剩余天数 / 一个周期的天数（按每月 30.44 天折），封顶一个周期；
+ * 已过期是 0；一次性付款没有周期，不算。非人民币时按实时汇率附一个「≈ ¥x」（@/lib/fx）。
+ */
+export function Billing({ node }: { node: Node }) {
+  const price = typeof node.price === "number" && Number.isFinite(node.price) && node.price > 0 ? node.price : 0
+  const cycle = cycleShort(node.billing_cycle)
+  const months = Object.hasOwn(CYCLE_MONTHS, node.billing_cycle) ? CYCLE_MONTHS[node.billing_cycle] : 0
+  const days = daysLeft(node)
+  const cur = typeof node.currency === "string" ? node.currency.trim().toUpperCase() : ""
+  const remain = price && months && days !== null ? price * Math.min(Math.max(days, 0), months * 30.44) / (months * 30.44) : null
+  const rates = useRates("CNY", remain !== null && remain > 0 && cur !== "CNY" && cur !== "")
+  const remainCny = remain !== null && rates && cur && cur !== "CNY" && rates.rates[cur] ? remain / rates.rates[cur] : null
+  const limit = node.traffic_limit > 0 ? node.traffic_limit : 0
+  const used = monthUsage(node)
+  const resetDay = node.traffic_reset_day > 0 ? node.traffic_reset_day : 0
+
+  const tone = days === null ? "" : days <= URGENT_DAYS ? "text-destructive font-medium" : days <= EXPIRING_DAYS ? "font-medium text-[oklch(0.62_0.16_60)]" : ""
+  const items: React.ReactNode[] = []
+  if (price) items.push(<Item key="p" label={tr("价格", "Price")}>{money(price, node.currency)}{cycle ? `/${cycle}` : ""}</Item>)
+  if (days !== null) {
+    const date = node.expires_at ? String(node.expires_at).slice(0, 10) : ""
+    items.push(
+      <Item key="e" label={tr("到期", "Expires")}>
+        {date && <span className="mr-1.5">{date}</span>}
+        <span className={tone}>
+          {days < 0 ? tr(`已过期 ${-days} 天`, `expired ${-days}d ago`) : days === 0 ? tr("今天", "today") : tr(`剩余 ${days} 天`, `${days} days left`)}
+        </span>
+      </Item>,
+    )
+  }
+  if (remain !== null) {
+    items.push(
+      <Item key="r" label={tr("剩余价值", "Remaining value")}>
+        {money(remain, node.currency)}
+        {remainCny !== null && <span className="ml-1 text-muted-foreground">≈ ¥{remainCny.toFixed(2)}</span>}
+      </Item>,
+    )
+  }
+  if (limit) {
+    const pct = percent(used, limit)
+    items.push(
+      <Item key="t" label={tr("本月流量", "Traffic this cycle")}>
+        <span className="inline-flex flex-wrap items-center gap-x-2">
+          <span className="whitespace-nowrap">{pair(used, limit)}</span>
+          <span className="inline-block h-[3px] w-16 overflow-hidden rounded-full bg-muted align-middle">
+            <span className="block h-full rounded-full" style={{ width: `${pct}%`, background: usageColor(pct) }} />
+          </span>
+          {resetDay > 0 && <span className="whitespace-nowrap text-muted-foreground">{tr(`每月 ${resetDay} 日重置`, `resets on day ${resetDay}`)}</span>}
+        </span>
+      </Item>,
+    )
+  } else if (used > 0 && items.length) {
+    items.push(<Item key="t" label={tr("本月流量", "Traffic this cycle")}>{bytes(used)}</Item>)
+  }
+  if (!items.length) return null
+  return (
+    <div className="flex flex-wrap gap-x-6 gap-y-1.5 rounded-xl border bg-card px-3 py-2 text-[13px]">
+      {items}
+    </div>
+  )
+}
+
+function Item({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex min-w-0 items-baseline gap-2">
+      <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">{label}</span>
+      <span className="tnum min-w-0">{children}</span>
+    </div>
+  )
+}
