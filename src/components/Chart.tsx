@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
 
 import { ChartTooltip } from "@/components/ChartTooltip"
+import { robustExtent } from "@/lib/robust"
 import { autoRange, clockFor, innerTicks, nearestIndexByTime, quarters, timeTicks, zoomSpan } from "@/lib/format"
 import { t as tr } from "@/lib/i18n"
 
@@ -144,6 +145,7 @@ export function TimeChart({
   left = LEFT,
   wheelZoom,
   renderTooltip,
+  robust,
 }: {
   rows: ChartRow[]
   series: ChartSeries[]
@@ -184,6 +186,11 @@ export function TimeChart({
   wheelZoom?: boolean
   /** 自定义悬停内容（延迟图用它接 `PingTooltip`）。 */
   renderTooltip?: (row: ChartRow) => React.ReactNode
+  /**
+   * 稳健量程（1.16.0，`domain="auto"` 时有效）：轴顶取所有可见值的 98% 分位而不是最大值 ——
+   * 一条乱跳的线路不再把其余几条挤成一团。超出轴顶的点在图顶标小三角，悬停照样给真值。
+   */
+  robust?: boolean
 }) {
   const box = useRef<HTMLDivElement>(null)
   const tip = useRef<HTMLDivElement>(null)
@@ -235,7 +242,16 @@ export function TimeChart({
   // 刻度：零起点用 quarters(top)；自动档拿数据量程取整齐步长，但量程至少摊开
   // AUTO_MIN_SPAN_RATIO 那么宽（「最近视距」）——窄波动不再被怼满全高。撑窗口与取刻度的
   // 纯函数在 @/lib/format 的 autoRange（非负数据不会被余量推到 0 以下，见那里的注释）。
-  const autoExtent = domain === "auto" ? extentOf(view, series.map((s) => s.key)) : null
+  const autoExtent = domain === "auto"
+    ? robust
+      ? robustExtent((function* () {
+          for (const row of view) for (const s of series) {
+            const v = row[s.key]
+            if (Array.isArray(v)) { yield v[0]; yield v[1] } else yield v
+          }
+        })())
+      : extentOf(view, series.map((s) => s.key))
+    : null
   const autoScale =
     domain === "auto"
       ? autoRange(...(autoExtent ?? [0, 1]), AUTO_MIN_SPAN_RATIO)
@@ -246,6 +262,8 @@ export function TimeChart({
   // 滚轮纵缩过就用手动档：边界是滚出来的精确值（锚点才钉得住），没缩过就是自动档。
   const scale = yZoom ? { lo: yZoom.lo, hi: yZoom.hi, ticks: innerTicks(yZoom.lo, yZoom.hi) } : autoScale
   const yRange = Math.max(1e-9, scale.hi - scale.lo)
+  /** 轴顶的值（带一点容差）：超出它的点在图顶标小三角。 */
+  const hiTop = scale.hi + yRange * 0.002
 
   // ★x / y 走 useCallback（2026-11-09）：下面的路径缓存以它们的**身份**为依赖，普通箭头函数
   //   每帧都是新身份，缓存就永远不会命中。依赖只列真正参与计算的原始值。
@@ -538,8 +556,25 @@ export function TimeChart({
         columns: lossy?.columns ?? [],
       })
     }
-    return { paths: out }
-  }, [view, series, x, y, plotH, span, plotW])
+    /**
+     * 超出轴顶的点（1.16.0）：稳健量程 / 资源图按 98% 分位定轴顶之后，尖峰会被裁掉 ——
+     * 在图顶对应的位置标一枚小三角，告诉读图的人「这里还有更高的」。同一条线 4px 内只标一枚。
+     */
+    const over: { key: string; color: string; x: number }[] = []
+    for (const s of series) {
+      if (s.band) continue
+      let lastX = -Infinity
+      for (const row of view) {
+        const v = num(row[s.key])
+        if (v === null || v <= hiTop) continue
+        const px = x(row.ts)
+        if (px - lastX < 4) continue
+        lastX = px
+        over.push({ key: s.key, color: s.color, x: px })
+      }
+    }
+    return { paths: out, over }
+  }, [view, series, x, y, plotH, span, plotW, hiTop])
 
   /**
    * ★按**时间**找最近的一行，不是按数组下标（2026-10-20 审出）。
@@ -674,6 +709,17 @@ export function TimeChart({
               )),
             )}
           </g>
+          {/* 被轴顶裁掉的尖峰：图顶一排朝上的小三角（同色），悬停照样能读到真值。 */}
+          {geometry.over.map((o, i) => (
+            <path
+              key={`o${o.key}${i}`}
+              d={`M${(o.x - 3).toFixed(1)},${TOP + 5}L${o.x.toFixed(1)},${TOP}L${(o.x + 3).toFixed(1)},${TOP + 5}Z`}
+              fill={o.color}
+              opacity={0.85}
+            >
+              <title>{tr("超出图表上沿", "Above the chart's top")}</title>
+            </path>
+          ))}
           {/* 悬停竖线（原来 `CURSOR` 那枚）。 */}
           {hovered && (
             <line x1={x(hovered.ts)} x2={x(hovered.ts)} y1={TOP} y2={TOP + plotH} className="stroke-border" strokeWidth={1} />

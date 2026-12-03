@@ -14,7 +14,7 @@ import { t as tr } from "@/lib/i18n"
  * This period's usage as the plan meters it. The hub computes it; the switch
  * below serves only a hub from before `month_used`.
  */
-function monthUsage(node: Node): number {
+export function monthUsage(node: Node): number {
   if (typeof node.month_used === "number") return node.month_used
   // ★实时读数里的本月用量与顶层同源，但顶层缺失 / 滞后时（形状漂移、老 hub）它还在
   //   （2026-10-18）：取得到就用它，两边都没有才按 0 算。
