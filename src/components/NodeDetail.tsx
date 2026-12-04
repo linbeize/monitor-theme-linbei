@@ -624,6 +624,8 @@ export function NodeDetail({ node, historyDays }: {
         {specLine(node) && (
           <p className="line-clamp-2 text-sm text-muted-foreground sm:line-clamp-1" title={specLine(node)}>{specLine(node)}</p>
         )}
+        {/* 账单行（1.17.0 起挪到规格行正下方、不带框）：同属「这台机器是什么」的静态信息。 */}
+        <Billing node={node} />
       </div>
 
       {m && (
@@ -664,8 +666,6 @@ export function NodeDetail({ node, historyDays }: {
           />
         </div>
       )}
-
-      <Billing node={node} />
 
       <div className="space-y-2 border-t border-border/70 pt-4">
         <div className="flex gap-1">

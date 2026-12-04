@@ -67,7 +67,7 @@ export function Billing({ node }: { node: Node }) {
   }
   if (!items.length) return null
   return (
-    <div className="flex flex-wrap gap-x-6 gap-y-1.5 rounded-xl border bg-card px-3 py-2 text-[13px]">
+    <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted-foreground">
       {items}
     </div>
   )
@@ -77,7 +77,7 @@ function Item({ label, children }: { label: string; children: React.ReactNode })
   return (
     <div className="flex min-w-0 items-baseline gap-2">
       <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">{label}</span>
-      <span className="tnum min-w-0">{children}</span>
+      <span className="tnum min-w-0 text-foreground/80">{children}</span>
     </div>
   )
 }
