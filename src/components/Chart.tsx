@@ -350,7 +350,8 @@ export function TimeChart({
   //   格式却取页签量程 —— 30 天窗口里放大到两小时，8 枚刻度相隔十几分钟却全印成「10/15」，
   //   放大了反而看不出时间。
   // 退化的单点区间（t1===t0）才回落到页签量程；正常有区间时一律按可见跨度格式。
-  const clock = clockFor(t1 > t0 ? Math.max(1, (t1 - t0) / 3.6e6) : hours)
+  // 1.17.0：下限从 1 小时放到 30 秒 ——「实时」那几分钟要刻度到秒（clockFor ≤ 0.5 小时那一档）。
+  const clock = clockFor(t1 > t0 ? Math.max(1 / 120, (t1 - t0) / 3.6e6) : hours)
   // 撞在一起的刻度标签直接丢掉（原来靠 recharts 的 minTickGap，这里自己算）：
   // 按 11px 的近似字宽排一遍，与前一个标签的右沿重叠就不画。
   const keptX: number[] = []

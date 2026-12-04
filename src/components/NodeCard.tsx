@@ -379,7 +379,10 @@ export function NodeCard({ node, onOpen, onWarm }: {
             />
             <Meter
               label={tr("内存", "Memory")}
-              title={m ? pair(m.mem_used, m.mem_total) : bytes(node.mem_total)}
+              // 悬停：内存用量；有交换分区再加一行（1.17.0）。
+              title={m
+                ? pair(m.mem_used, m.mem_total) + (m.swap_total ? `\n${tr("交换分区", "Swap")} ${pair(m.swap_used ?? 0, m.swap_total)}` : "")
+                : bytes(node.mem_total)}
               pct={m ? percent(m.mem_used, m.mem_total) : null}
               value={m ? `${percent(m.mem_used, m.mem_total).toFixed(2)}%` : "—"}
             />

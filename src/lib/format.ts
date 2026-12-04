@@ -209,6 +209,9 @@ export const CYCLE_SHORT: Record<string, string> = {
 // reads 1.79e9 as three weeks past the epoch. The hub answers in seconds.
 const HHMM = new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit" })
 
+/** 到秒（1.17.0，「实时」那几分钟的轴）：只有几分钟的窗口，刻度都是同一个「23:48」就没法读了。 */
+const HHMMSS = new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" })
+
 const MDHHMM = new Intl.DateTimeFormat("zh-CN", {
   month: "2-digit",
   day: "2-digit",
@@ -247,6 +250,7 @@ export function clock(ms: number): string {
  * 再带时分只会把标签挤成一团)，所以只留日期。
  */
 export function clockFor(hours: number): (ms: number) => string {
+  if (hours <= 0.5) return (ms: number) => HHMMSS.format(ms)
   if (hours <= 24) return clock
   return hours <= 168 ? (ms: number) => MDHHMM.format(ms) : (ms: number) => MD.format(ms)
 }
@@ -277,7 +281,8 @@ export function cpuName(name: string): string {
 // the list explicitly: the smallest step from the ladder keeping the count under
 // `count`, phased on local midnight so a daily tick lands on the day even in a
 // zone offset by 30 or 45 minutes.
-const TICK_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 180, 360, 720, 1440, 2880, 10080,
+// 1.17.0：前面补 10 / 15 / 30 秒三档 ——「实时」那几十秒的窗口原来一条刻度都落不进去。
+const TICK_STEPS = [1 / 6, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 180, 360, 720, 1440, 2880, 10080,
   // 一周以上的窗口要走完这座阶梯：hub 1.3.2 起保留天数可到 365 天，而阶梯原来到 7 天为止——
   // 365 天的窗口（525600 分钟）按 7 天一格会画出 52 条刻度（`find` 找不到就回落到最后一档），
   // 轴上一片线。补上 14 / 30 / 60 / 90 / 180 天：`find` 取第一个「够宽」的档，365 天实际落在

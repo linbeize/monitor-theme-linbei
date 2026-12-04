@@ -5,8 +5,9 @@ import { usageColor } from "@/components/Meter"
 import { LOSS_SCALE, lossColor, TimeChart, type ChartSeries } from "@/components/Chart"
 import { PingTooltip } from "@/components/ChartTooltip"
 import { LatencyHeatmap } from "@/components/LatencyHeatmap"
-import { Billing } from "@/components/Billing"
+import { Billing, InfoRow, Item } from "@/components/Billing"
 import { robustMax, windowStats, windowTotal } from "@/lib/robust"
+import { liveRows, useLiveVersion } from "@/lib/live"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Country, deployed, offlineSeconds } from "@/components/NodeCard"
@@ -30,6 +31,8 @@ type Point = {
   udp?: number | null
   /** 进程总数（同一个历史桶的 `procs`；老 hub 的桶同样可能没有这个键）。 */
   procs?: number | null
+  /** 交换分区已用（hub 的历史桶带着 `swap_used`；老 hub 没有这个键）。 */
+  swap_used?: number | null
 }
 // `latency` is the bucket's median round trip, null when every probe in it timed
 // out. `band` is the range its answers spanned, absent when they spanned nothing.
@@ -94,8 +97,8 @@ function resourceSeries(): Record<"rate" | "conn" | "procs" | "cpu" | "mem" | "d
     ],
     procs: [{ key: "procs", name: tr("进程", "Processes"), color: "var(--chart-8)" }],
     cpu: [{ key: "cpu", name: "CPU", color: "var(--chart-1)", area: true }],
-    mem: [{ key: "mem_used", name: tr("内存", "Memory"), color: "var(--chart-4)", area: true }],
-    disk: [{ key: "disk_used", name: tr("硬盘", "Disk"), color: "var(--chart-3)", area: true }],
+    mem: [{ key: "mem_pct", name: tr("内存", "Memory"), color: "var(--chart-4)", area: true }],
+    disk: [{ key: "disk_pct", name: tr("硬盘", "Disk"), color: "var(--chart-3)", area: true }],
   }
 }
 
@@ -116,7 +119,14 @@ const TABS = [
  * `fill`：图那一层改成「吃掉卡里剩下的高度」（网络延迟那一块：整卡被钉在一屏以内，图 `flex-1`），
  * 默认那档仍是写死的 `h-40`（Recharts 的 ResponsiveContainer 需要一个有尺寸的父亲，别让它自己去猜）。
  */
-function Panel({ title, children, fill = false, extra }: { title: string; children: React.ReactNode; fill?: boolean; extra?: string }) {
+function Panel({ title, children, fill = false, extra, value }: {
+  title: string
+  children: React.ReactNode
+  fill?: boolean
+  extra?: string
+  /** 右上角的当前值（1.17.0，照哪吒）：图卡自己说出「现在是多少」。 */
+  value?: React.ReactNode
+}) {
   return (
     <section
       className={
@@ -129,9 +139,12 @@ function Panel({ title, children, fill = false, extra }: { title: string; childr
       {/* ★层级：节点名是 h2，面板标题就该是 h3。原来写死 h4，列表页 h1 → 卡片 h3、
           详情页 h2 → h4 都是跳级（2026-10-20 审出，axe 的 heading-order）。 */}
       {/* 标题右边那串（1.16.0）：这段时间的平均 / 峰值 / 累计 —— 不用悬停也知道整段的大概。 */}
-      <div className="mb-2 flex shrink-0 items-baseline justify-between gap-3">
-        <h3 className="text-xs font-medium text-muted-foreground">{title}</h3>
-        {extra && <span className="tnum truncate text-[11px] text-muted-foreground/80" title={extra}>{extra}</span>}
+      <div className="mb-2 flex shrink-0 items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="text-sm font-medium text-foreground">{title}</h3>
+          {extra && <div className="tnum truncate text-[11px] text-muted-foreground/80" title={extra}>{extra}</div>}
+        </div>
+        {value !== undefined && value !== null && <div className="tnum shrink-0 text-right text-[13px] font-semibold leading-5">{value}</div>}
       </div>
       <div className={fill ? "min-h-0 w-full flex-1 text-muted-foreground" : "h-40 w-full text-muted-foreground"}>
         {children}
@@ -159,13 +172,13 @@ function EmptyPanel({ children, tone = "muted" }: { children: React.ReactNode; t
   )
 }
 
-function Tab({ active, onClick, children }: { active: boolean; onClick: () => void; children: string }) {
+function Tab({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <button
       onClick={onClick}
       // 选中态原来只有视觉（白胶囊）：读屏听不出哪一档／哪个页签是当前选中的（2026-10-18 审出）。
       aria-pressed={active}
-      className={`tap tap-y-6 rounded-full px-2.5 py-1 text-xs transition-colors ${
+      className={`tap tap-y-6 whitespace-nowrap rounded-full px-2.5 py-1 text-xs transition-colors ${
         // 选中态＝**白胶囊 + 轻阴影 + 加粗深字**（参考站的页签就是这样），不靠填深色或描边 ——
         // 深色实心块在暖白底上是一块黑补丁，是旧身份里最重的那个东西（2026-10-15 换掉）。
         active
@@ -195,17 +208,6 @@ function despikeWindow(points: { ts: number }[]): number {
   return Math.min(15, Math.max(3, Math.round(420 / step) | 1))
 }
 
-/**
- * 在线时间：与卡片上原先那枚状态徽章同一个时长，只是搬进信息项里——徽章占的是
- * 标题行，而标题行在手机上本来就窄。没接入（探针从没上报过）与离线是两回事：
- * 前者没有时长可言，后者写清楚已经离线多久（不足一分钟就不报数）。
- */
-function onlineFor(node: Node) {
-  if (node.online) return node.metrics ? uptime(node.metrics.uptime) : "—"
-  if (!deployed(node)) return tr("未接入", "Not connected")
-  const down = offlineSeconds(node)
-  return down >= 60 ? tr(`离线 ${uptime(down)}`, `Offline ${uptime(down)}`) : tr("离线", "Offline")
-}
 
 /**
  * CPU 那格：`型号 × 核数`。型号或核数缺一个时只写有的那截，两个都缺就整格隐身
@@ -218,52 +220,80 @@ function cpuLine(node: Node): string {
   return name || (cores > 0 ? tr(`${cores} 核`, `${cores} cores`) : "")
 }
 
+/** 本地时间 `YYYY-MM-DD HH:MM:SS`（启动时间 / 最后上报用）。 */
+function stamp(ms: number): string {
+  const d = new Date(ms)
+  const p2 = (n: number) => String(n).padStart(2, "0")
+  return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`
+}
+
 /**
- * 详情页头部的一格实时读数：表名、读数（加粗）、一行灰字补充，可选一根用量条。
- * `pct` 不传 = 这格没有条（网速、流量、连接）；传 null = 有条但不知道用量（轨道留空）。
+ * 详情页的概览信息组（1.17.0，照哪吒）：几行「小标签 / 值」，放不下自动换行。
+ * 实时的东西（负载、总流量、最后上报）跟着 WS 每两秒刷新。没有的项不摆。
  */
-function Stat({ label, value, sub, pct, title }: {
-  label: string
-  value: string
-  sub?: string
-  pct?: number | null
-  title?: string
+function Facts({ node, memTotal, diskTotal, swapTotal }: {
+  node: Node
+  memTotal: number
+  diskTotal: number
+  swapTotal: number | null
 }) {
-  return (
-    <div className="min-w-0 rounded-xl border bg-card px-3 py-2.5" title={title}>
-      <div className="text-xs text-muted-foreground">{label}</div>
-      <div className="tnum mt-0.5 truncate text-[15px] font-semibold leading-5">{value}</div>
-      {sub ? <div className="tnum truncate text-xs text-muted-foreground" title={sub}>{sub}</div> : <div className="h-4" />}
-      {pct !== undefined && (
-        <div className="mt-1.5 h-[3px] w-full overflow-hidden rounded-full bg-muted">
-          {pct !== null && (
-            <div
-              className="h-full rounded-full transition-[width] duration-500"
-              style={{ width: `${Math.min(100, Math.max(0, pct))}%`, background: usageColor(pct) }}
-            />
-          )}
-        </div>
-      )}
-    </div>
-  )
-}
-
-/** 名字后面那枚状态：在线（绿点 + 在线时长）/ 离线（灰点 + 离线多久）/ 未接入。 */
-function StatusPill({ node }: { node: Node }) {
+  const m = node.metrics
   const on = node.online
+  const status = on ? tr("在线", "Online") : deployed(node) ? tr("离线", "Offline") : tr("未接入", "Not connected")
+  const totalTx = m?.total_tx ?? node.total_tx ?? 0
+  const totalRx = m?.total_rx ?? node.total_rx ?? 0
+  const arch = [node.arch, node.virt && node.virt !== "none" ? node.virt : ""].filter(Boolean).join(" · ")
+  const system = [osName(node.os), node.kernel].filter(Boolean).join(" · ")
+  const cpu = cpuLine(node)
   return (
-    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs text-muted-foreground">
-      <span className={`size-1.5 rounded-full ${on ? "bg-ok" : "bg-muted-foreground/50"}`} aria-hidden />
-      {on ? (node.metrics ? tr(`在线 ${uptime(node.metrics.uptime)}`, `Online ${uptime(node.metrics.uptime)}`) : tr("在线", "Online")) : onlineFor(node)}
-    </span>
+    <>
+      <InfoRow>
+        <Item label={tr("状态", "Status")}>
+          <span className={`inline-flex items-center gap-1 rounded-full px-1.5 py-px text-[11px] font-medium ${on ? "bg-ok/15 text-ok-ink" : "bg-muted text-muted-foreground"}`}>
+            <span className={`size-1.5 rounded-full ${on ? "bg-ok" : "bg-muted-foreground/50"}`} aria-hidden />
+            {status}
+          </span>
+        </Item>
+        {on && m && <Item label={tr("在线时长", "Uptime")}>{uptime(m.uptime)}</Item>}
+        {!on && deployed(node) && offlineSeconds(node) >= 60 && <Item label={tr("离线时长", "Offline for")}>{uptime(offlineSeconds(node))}</Item>}
+        {arch && <Item label={tr("架构", "Arch")}>{arch}</Item>}
+        {memTotal > 0 && <Item label={tr("内存", "Memory")}>{bytes(memTotal)}</Item>}
+        {swapTotal !== null && <Item label={tr("交换分区", "Swap")}>{swapTotal > 0 ? bytes(swapTotal) : tr("无", "none")}</Item>}
+        {diskTotal > 0 && <Item label={tr("硬盘", "Disk")}>{bytes(diskTotal)}</Item>}
+        {node.country && (
+          <Item label={tr("地区", "Region")}>
+            <span className="inline-flex items-center gap-1.5">{node.country.toUpperCase()} <Country node={node} /></span>
+          </Item>
+        )}
+      </InfoRow>
+      {(system || cpu) && (
+        <InfoRow>
+          {system && <Item label={tr("系统", "System")}>{system}</Item>}
+          {cpu && <Item label="CPU">{cpu}</Item>}
+        </InfoRow>
+      )}
+      {m && (
+        <InfoRow>
+          <Item label={tr("负载", "Load")}>
+            {(["1m", "5m", "15m"] as const).map((k, i) => (
+              <span key={k} className="mr-2 whitespace-nowrap">
+                <span className="mr-0.5 text-[10px] text-muted-foreground">{k}</span>{m.load[i].toFixed(2)}
+              </span>
+            ))}
+          </Item>
+          <Item label={tr("总上传", "Total upload")}>{bytes(totalTx)}</Item>
+          <Item label={tr("总下载", "Total download")}>{bytes(totalRx)}</Item>
+          <Item label={tr("今日流量", "Traffic today")}>↓ {bytes(node.day_rx)} · ↑ {bytes(node.day_tx)}</Item>
+        </InfoRow>
+      )}
+      {(m || node.last_seen > 0) && (
+        <InfoRow>
+          {on && m && <Item label={tr("启动时间", "Boot time")}>{stamp(Date.now() - m.uptime * 1000)}</Item>}
+          {node.last_seen > 0 && <Item label={tr("最后上报", "Last seen")}>{stamp(node.last_seen * 1000)}</Item>}
+        </InfoRow>
+      )}
+    </>
   )
-}
-
-/** 规格一行：系统 · 内核 · 架构 · 虚拟化 · CPU 型号 × 核数（缺的项直接跳过）。 */
-function specLine(node: Node): string {
-  return [osName(node.os), node.kernel, node.arch, node.virt !== "none" ? node.virt : "", cpuLine(node)]
-    .filter(Boolean)
-    .join(" · ")
 }
 
 export function NodeDetail({ node, historyDays }: {
@@ -293,11 +323,16 @@ export function NodeDetail({ node, historyDays }: {
   }
   // Each tab keeps its own range: a 7-day trend and a 1-hour trace answer
   // different questions.
-  const [ranges, setRanges] = useState({ resources: 6, latency: 6 })
+  // 资源页默认「实时」（hours = 0，1.17.0）：画的是这个标签页收到的实时读数（@/lib/live），不请求历史。
+  const [ranges, setRanges] = useState({ resources: 0, latency: 6 })
   // 可选窗口按保留天数生成（老 hub 按 7 天，结果与 1.15.x 那排逐字相同）。
   const RANGES = rangesFor(historyDays)
-  const RANGES_FOR = { resources: RANGES, latency: RANGES }
+  const RANGES_FOR = { resources: [{ hours: 0, label: tr("实时", "Live") }, ...RANGES], latency: RANGES }
   const hours = ranges[tab]
+  /** 资源页的「实时」档：图表画内存里缓存的实时读数，不向 hub 要历史。 */
+  const live = tab === "resources" && hours === 0
+  /** 给图表定时间轴粒度用：实时档按 10 分钟算（刻度到秒）。 */
+  const chartHours = live ? 1 / 6 : hours
   const [smooth, setSmooth] = useState(false)
   // Probes switched off. Hiding a slow one is what makes the fast ones readable,
   // as the axis rescales to what remains.
@@ -334,6 +369,8 @@ export function NodeDetail({ node, historyDays }: {
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
+    // 实时档不要历史（1.17.0）：数据来自 WS 帧的短期缓存。
+    if (tab === "resources" && hours === 0) return
     let active = true
     // ★请求要真的能取消（2026-11-09 补）：原来只靠 `active` 挡住 setState，请求本身还会跑满
     //   30 秒 —— 快速切机器 / 切页签 / 连点「重试」时，旧窗口继续在 hub 那边建，而 hub 的
@@ -416,10 +453,20 @@ export function NodeDetail({ node, historyDays }: {
   )
 
   // The hub answers in seconds; the time axis requires milliseconds.
-  const metricRows = useMemo(
-    () => (data?.metrics ?? []).map((m) => ({ ...m, ts: m.ts * 1_000 })),
-    [data],
-  )
+  const liveVersion = useLiveVersion()
+  const metricRows = useMemo(() => {
+    const rows: Point[] = live ? liveRows(node.id) : (data?.metrics ?? []).map((m) => ({ ...m, ts: m.ts * 1_000 }))
+    const pct = (v: number | null | undefined, total: number | null) =>
+      typeof v === "number" && Number.isFinite(v) && total && total > 0 ? Math.min(100, (v / total) * 100) : null
+    return rows.map((r) => ({
+      ...r,
+      mem_pct: pct(r.mem_used, memTotal),
+      swap_pct: pct(r.swap_used, swapTotal),
+      disk_pct: pct(r.disk_used, diskTotal),
+    }))
+    // liveVersion：实时档每来一帧就重取一次缓存。
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, live, liveVersion, node.id, memTotal, swapTotal, diskTotal])
 
   // Axis tops for the two panels with no capacity to measure against. CPU and a
   // transfer rate do not express fullness: against a fixed 0-100, a machine
@@ -453,6 +500,13 @@ export function NodeDetail({ node, historyDays }: {
     [pingSeries],
   )
   const isHidden = (id: number) => hiddenProbes.includes(id) || (deadProbes.has(id) && !revealed.includes(id))
+  // 内存图的 series（1.17.0）：有交换分区就多一条虚线；身份随语言与「有没有交换分区」变。
+  const hasSwap = !!swapTotal && metricRows.some((r) => typeof r.swap_pct === "number")
+  const memSeries = useMemo<ChartSeries[]>(
+    () => hasSwap ? [...S.mem, { key: "swap_pct", name: tr("交换分区", "Swap"), color: "var(--chart-9)", dash: "4 3" }] : S.mem,
+    [S, hasSwap],
+  )
+
   // 资源面板标题右边那串（1.16.0）：这段时间的平均 / 峰值；网速给累计流量。随语言重算。
   const stats = useMemo(() => {
     const avgPeak = (vals: (number | null | undefined)[], fmt: (v: number) => string) => {
@@ -467,7 +521,11 @@ export function NodeDetail({ node, historyDays }: {
       conn: ((x) => (x ? `TCP ${x}` : ""))(avgPeak(metricRows.map((r) => r.tcp), (v) => String(Math.round(v)))),
       procs: avgPeak(metricRows.map((r) => r.procs), (v) => String(Math.round(v))),
       cpu: avgPeak(metricRows.map((r) => r.cpu), (v) => `${v.toFixed(1)}%`),
-      mem: avgPeak(metricRows.map((r) => r.mem_used), (v) => bytes(v)),
+      mem: [
+        avgPeak(metricRows.map((r) => r.mem_used), (v) => bytes(v)),
+        // 交换分区峰值（1.17.0）：只在用过时才写。
+        ((pk) => (pk ? tr(`交换峰值 ${bytes(pk)}`, `swap peak ${bytes(pk)}`) : ""))(windowStats(metricRows.map((r) => r.swap_used)).peak),
+      ].filter(Boolean).join(" · "),
       disk: disk.last === null ? "" : tr(`已用 ${bytes(disk.last)}`, `used ${bytes(disk.last)}`),
     }
     // oxlint-disable-next-line react-hooks/exhaustive-deps
@@ -580,60 +638,18 @@ export function NodeDetail({ node, historyDays }: {
 
   return (
     <div className="space-y-4">
-      {/* ★1.11.0 详情页头部重排：原来九格一样大小的灰字，规格（系统 / 架构 / 容量）与实时读数
-          （负载 / 连接 / 流量）混在一起，内存与硬盘只写总量、看不出用了多少。现在分三层：
-            ① 标题行：旗子 + 名字 + 在线状态（在线时长 / 离线多久）；
-            ② 一行灰字的规格：系统 · 内核 · 架构 · 虚拟化 · CPU 型号 × 核数；
-            ③ 实时读数格：CPU / 内存 / 硬盘带用量条（≥75% 转黄、≥90% 转红），网速、今日流量、
-               连接与进程各一格，随 WS 每两秒刷新。离线（metrics 为 null）时这一层不画。 */}
-      <div className="space-y-1">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+      {/* ★1.17.0 概览照哪吒（nezha-dash）那种排法：名字一行，下面几行「小标签 / 值」——
+          状态、在线时长、架构、内存、交换分区、硬盘、地区；系统、CPU；负载、总上传 / 下载、今日流量；
+          启动时间、最后上报；账单（价格 / 到期 / 剩余价值 / 本月流量）。
+          原来那排实时读数格撤掉了：当前值挪到下面每张图卡的右上角，「实时」那一档画的就是它们的走势。 */}
+      <div className="space-y-3">
+        <div className="flex min-w-0 items-center gap-2">
           <Country node={node} />
           <h2 className="truncate text-lg font-semibold tracking-tight">{node.name}</h2>
-          <StatusPill node={node} />
         </div>
-        {specLine(node) && (
-          <p className="line-clamp-2 text-sm text-muted-foreground sm:line-clamp-1" title={specLine(node)}>{specLine(node)}</p>
-        )}
+        <Facts node={node} memTotal={memTotal} diskTotal={diskTotal} swapTotal={swapTotal} />
+        <Billing node={node} />
       </div>
-
-      {m && (
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-          <Stat
-            label="CPU"
-            value={`${m.cpu.toFixed(1)}%`}
-            pct={m.cpu}
-            sub={[node.cpu_cores > 0 ? tr(`${node.cpu_cores} 核`, `${node.cpu_cores} cores`) : "", tr(`负载 ${m.load[0].toFixed(2)}`, `load ${m.load[0].toFixed(2)}`)].filter(Boolean).join(" · ")}
-            title={tr(`负载 1 / 5 / 15 分钟：`, `Load 1 / 5 / 15 min: `) + m.load.map((n) => n.toFixed(2)).join(" ")}
-          />
-          <Stat
-            label={tr("内存", "Memory")}
-            value={memTotal > 0 ? `${percent(m.mem_used, memTotal).toFixed(0)}%` : "—"}
-            pct={memTotal > 0 ? percent(m.mem_used, memTotal) : null}
-            sub={memTotal > 0 ? pair(m.mem_used, memTotal) : ""}
-            title={swapTotal ? tr(`交换分区 ${pair(m.swap_used ?? 0, swapTotal)}`, `Swap ${pair(m.swap_used ?? 0, swapTotal)}`) : swapTotal === 0 ? tr("没有交换分区", "No swap") : undefined}
-          />
-          <Stat
-            label={tr("硬盘", "Disk")}
-            value={diskTotal > 0 ? `${percent(m.disk_used, diskTotal).toFixed(0)}%` : "—"}
-            pct={diskTotal > 0 ? percent(m.disk_used, diskTotal) : null}
-            sub={diskTotal > 0 ? pair(m.disk_used, diskTotal) : ""}
-          />
-          <Stat label={tr("网速", "Speed")} value={`↓ ${rate(m.net_rx)}`} sub={`↑ ${rate(m.net_tx)}`} />
-          <Stat
-            label={tr("今日流量", "Traffic today")}
-            value={bytes(node.day_rx + node.day_tx)}
-            sub={`↓ ${bytes(node.day_rx)} · ↑ ${bytes(node.day_tx)}`}
-          />
-          <Stat
-            label="TCP / UDP"
-            value={m.tcp !== null && m.udp !== null ? `${m.tcp} / ${m.udp}` : "—"}
-            sub={typeof m.procs === "number" && m.procs > 0 ? tr(`${m.procs} 进程`, `${m.procs} processes`) : ""}
-          />
-        </div>
-      )}
-
-      <Billing node={node} />
 
       <div className="space-y-2 border-t border-border/70 pt-4">
         <div className="flex gap-1">
@@ -644,13 +660,14 @@ export function NodeDetail({ node, historyDays }: {
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <div className="flex gap-1">
+          <div className="flex flex-wrap gap-1">
             {RANGES_FOR[tab].map((r) => (
               <Tab
                 key={r.hours}
                 active={hours === r.hours}
                 onClick={() => setRanges((all) => ({ ...all, [tab]: r.hours }))}
               >
+                {r.hours === 0 && <span className="mr-1.5 inline-block size-1.5 animate-pulse rounded-full bg-ok align-middle" aria-hidden />}
                 {r.label}
               </Tab>
             ))}
@@ -674,11 +691,11 @@ export function NodeDetail({ node, historyDays }: {
           **切回本页签的那一帧** —— effect 把 data 清空之前 —— 就会抛 TypeError、整棵树被
           React 卸载，整页空白。2026-10-09 在演示站实测到；metricRows 已经兜过底
           （`data?.metrics ?? []`），长度口径一致。回归哨兵见 tools/verify_detail_charts.mjs 的「三」。 */}
-      {!data ? (
+      {!live && !data ? (
         <div className="rounded-2xl border bg-card px-4 py-3 shadow-lg shadow-border/60 dark:shadow-none">
           <Skeleton className="h-40 w-full" />
         </div>
-      ) : failed ? (
+      ) : !live && failed ? (
         <EmptyPanel tone="error">
           {tr("读取历史数据失败：", "Failed to load history: ")}{failed}
           <span className="mt-3 block">
@@ -841,20 +858,104 @@ export function NodeDetail({ node, historyDays }: {
           </>
         )
       ) : metricRows.length === 0 ? (
-        <EmptyPanel>{tr("这段时间没有历史数据", "No history in this range")}</EmptyPanel>
+        <EmptyPanel>
+          {live
+            ? (m ? tr("正在接收实时数据…", "Waiting for live data…") : tr("这台机器现在没有实时数据，选上面的时间范围看历史", "No live data right now — pick a range above for history"))
+            : tr("这段时间没有历史数据", "No history in this range")}
+        </EmptyPanel>
       ) : (
-        // ★2026-10-30 与 rakugaki 1.20.0 同轮：资源区改成**每排两张、一共三排**（lg 起两列；
-        //   窄屏仍是一列）。进程卡排在 CPU 之前。
-        <div className="grid gap-5 lg:grid-cols-2">
-          {/* ★2026-10-16 站长定稿的次序：网络速率与 TCP / UDP 连接打头（在 CPU 之前），
-              其后 进程 / CPU / 内存 / 硬盘（进程卡 2026-10-30 加、照站长要求排在 CPU 之前）。 */}
-          {/* A rate has no total to be a fraction of, so this one climbs the
-              ladder like CPU rather than pinning to a capacity. */}
-          <Panel title={tr("网络速率", "Network speed")} extra={stats.rate}>
+        // ★1.17.0 照哪吒：三列（lg）/ 两列（md）/ 一列；次序 CPU、内存、硬盘、进程、网络、连接。
+        //   每张卡右上角是当前值（实时读数），标题下一行是这段时间的统计。内存 / 硬盘改成 0~100% 的轴。
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+          <Panel title="CPU" extra={stats.cpu} value={m ? `${m.cpu.toFixed(2)}%` : undefined}>
+            <TimeChart
+              rows={metricRows}
+              series={S.cpu}
+              hours={chartHours}
+              top={tops.cpu}
+              unit="%"
+              format={(v) => `${v.toFixed(1)}%`}
+              label={tr("CPU 使用率走势", "CPU usage over time")}
+            />
+          </Panel>
+
+          <Panel
+            title={tr("内存", "Memory")}
+            extra={stats.mem}
+            value={m && memTotal > 0 ? (
+              <>
+                {percent(m.mem_used, memTotal).toFixed(0)}%
+                <div className="text-[11px] font-normal text-muted-foreground">{pair(m.mem_used, memTotal)}</div>
+                <div className="text-[11px] font-normal" style={swapTotal ? { color: usageColor(percent(m.swap_used ?? 0, swapTotal)) } : undefined}>
+                  {swapTotal ? `${tr("交换", "Swap")} ${percent(m.swap_used ?? 0, swapTotal).toFixed(0)}%` : <span className="text-muted-foreground">{tr("无交换分区", "No swap")}</span>}
+                </div>
+              </>
+            ) : undefined}
+          >
+            {memTotal > 0 ? (
+              <TimeChart
+                rows={metricRows}
+                series={memSeries}
+                hours={chartHours}
+                top={100}
+                unit="%"
+                format={(v) => `${v.toFixed(1)}%`}
+                label={tr("内存使用量走势", "Memory usage over time")}
+              />
+            ) : (
+              <p className="py-8 text-center text-sm text-muted-foreground">{tr("未上报内存总量", "Total memory not reported")}</p>
+            )}
+          </Panel>
+
+          <Panel
+            title={tr("硬盘", "Disk")}
+            extra={stats.disk}
+            value={m && diskTotal > 0 ? (
+              <>
+                {percent(m.disk_used, diskTotal).toFixed(0)}%
+                <div className="text-[11px] font-normal text-muted-foreground">{pair(m.disk_used, diskTotal)}</div>
+              </>
+            ) : undefined}
+          >
+            {diskTotal > 0 ? (
+              <TimeChart
+                rows={metricRows}
+                series={S.disk}
+                hours={chartHours}
+                top={100}
+                unit="%"
+                format={(v) => `${v.toFixed(1)}%`}
+                label={tr("硬盘使用量走势", "Disk usage over time")}
+              />
+            ) : (
+              <p className="py-8 text-center text-sm text-muted-foreground">{tr("未上报硬盘总量", "Total disk not reported")}</p>
+            )}
+          </Panel>
+
+          <Panel title={tr("进程", "Processes")} extra={stats.procs} value={m && typeof m.procs === "number" ? m.procs : undefined}>
+            <TimeChart
+              rows={metricRows}
+              series={S.procs}
+              hours={chartHours}
+              top={tops.procs}
+              label={tr("进程数走势", "Processes over time")}
+            />
+          </Panel>
+
+          <Panel
+            title={tr("网络", "Network")}
+            extra={stats.rate}
+            value={m ? (
+              <>
+                <div><span className="mr-1 inline-block size-1.5 rounded-full bg-[var(--chart-2)] align-middle" aria-hidden />↑ {rate(m.net_tx)}</div>
+                <div><span className="mr-1 inline-block size-1.5 rounded-full bg-ok align-middle" aria-hidden />↓ {rate(m.net_rx)}</div>
+              </>
+            ) : undefined}
+          >
             <TimeChart
               rows={metricRows}
               series={S.rate}
-              hours={hours}
+              hours={chartHours}
               top={tops.rate}
               unit="/s"
               yFormat={axisBytes}
@@ -863,85 +964,23 @@ export function NodeDetail({ node, historyDays }: {
             />
           </Panel>
 
-          {/* ★2026-10-16 站长要求新增：TCP / UDP 连接的条数走势，两条线各一个色相
-              （TCP 蓝 / UDP 粉）。数据就在同一次历史指标（metrics）响应的 `tcp / udp` 两列里
-              （hub 1.4.x 的 metrics 桶实测带这两个键）。口径与其余几张同款、
-              只是不填面积：连接数是计数，不是「占了多少容量」。 */}
-          <Panel title={tr("TCP / UDP 连接", "TCP / UDP connections")} extra={stats.conn}>
+          <Panel
+            title="TCP / UDP"
+            extra={stats.conn}
+            value={m && m.tcp !== null && m.udp !== null ? (
+              <span className="whitespace-nowrap">
+                <span className="mr-1 inline-block size-1.5 rounded-full bg-[var(--chart-1)] align-middle" aria-hidden />{m.tcp}
+                <span className="ml-2 mr-1 inline-block size-1.5 rounded-full bg-[var(--chart-9)] align-middle" aria-hidden />{m.udp}
+              </span>
+            ) : undefined}
+          >
             <TimeChart
               rows={metricRows}
               series={S.conn}
-              hours={hours}
+              hours={chartHours}
               top={tops.conn}
               label={tr("TCP / UDP 连接数走势", "TCP / UDP connections over time")}
             />
-          </Panel>
-
-          {/* ★2026-10-30 与 rakugaki 1.20.0 同轮新增：进程总数走势。hub 只上报进程**数**
-              （`procs`），没有逐进程的列表 —— 所以这张画的是条数，口径与「TCP / UDP 连接」同款：
-              计数不填面积、轴顶取窗口峰值并补到 4 的倍数。标题右端就是当前值。 */}
-          <Panel title={m && typeof m.procs === "number" ? `${tr("进程", "Processes")} · ${m.procs}` : tr("进程", "Processes")} extra={stats.procs}>
-            <TimeChart
-              rows={metricRows}
-              series={S.procs}
-              hours={hours}
-              top={tops.procs}
-              label={tr("进程数走势", "Processes over time")}
-            />
-          </Panel>
-
-          <Panel title="CPU" extra={stats.cpu}>
-            <TimeChart
-              rows={metricRows}
-              series={S.cpu}
-              hours={hours}
-              top={tops.cpu}
-              unit="%"
-              format={(v) => `${v.toFixed(1)}%`}
-              label={tr("CPU 使用率走势", "CPU usage over time")}
-            />
-          </Panel>
-
-          {/* The axis top is the machine's memory, so the line's height is the
-              fraction in use whatever range is picked. Tracking the window's
-              own maximum, which is what an area chart does by default, puts
-              127 MB of a 457 MB box at the top of the panel. The size is in the
-              title because the axis top is claiming it. */}
-          <Panel title={memTotal > 0 ? `${tr("内存", "Memory")} · ${bytes(memTotal)}` : tr("内存", "Memory")} extra={stats.mem}>
-            {memTotal > 0 ? (
-              <TimeChart
-                rows={metricRows}
-                series={S.mem}
-                hours={hours}
-                top={memTotal}
-                yFormat={axisBytes}
-                format={(v) => bytes(v)}
-                label={tr("内存使用量走势", "Memory usage over time")}
-              />
-            ) : (
-              // 总量缺失时轴只能是 0~1 B，几百 MB 的线整条被裁到框外 —— 与其给一张空白图，
-              // 不如直说没上报（2026-10-20 审出）。
-              <p className="py-8 text-center text-sm text-muted-foreground">{tr("未上报内存总量", "Total memory not reported")}</p>
-            )}
-          </Panel>
-
-          {/* The disk it is filling, for the same reason as memory: a node
-              using 2.7% of its disk draws along the top of the panel when the
-              axis tracks the window's own maximum. */}
-          <Panel title={diskTotal > 0 ? `${tr("硬盘", "Disk")} · ${bytes(diskTotal)}` : tr("硬盘", "Disk")} extra={stats.disk}>
-            {diskTotal > 0 ? (
-              <TimeChart
-                rows={metricRows}
-                series={S.disk}
-                hours={hours}
-                top={diskTotal}
-                yFormat={axisBytes}
-                format={(v) => bytes(v)}
-                label={tr("硬盘使用量走势", "Disk usage over time")}
-              />
-            ) : (
-              <p className="py-8 text-center text-sm text-muted-foreground">{tr("未上报硬盘总量", "Total disk not reported")}</p>
-            )}
           </Panel>
         </div>
       )}
