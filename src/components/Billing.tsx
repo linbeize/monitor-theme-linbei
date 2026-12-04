@@ -66,13 +66,13 @@ export function Billing({ node }: { node: Node }) {
     items.push(<Item key="t" label={tr("本月流量", "Traffic this cycle")}>{bytes(used)}</Item>)
   }
   if (!items.length) return null
-  // 1.17.0：并进详情页的概览信息组（哪吒那种「小标签在上、值在下」），自己只占一行。
-  return <InfoRow>{items}</InfoRow>
+  // 1.18.0：只给出这几项，由详情页并进概览那一整段（不再自己占一行）。
+  return <>{items}</>
 }
 
 /** 概览信息组的一行：一串「标签 / 值」，放不下自动换行。 */
 export function InfoRow({ children }: { children: React.ReactNode }) {
-  return <div className="flex flex-wrap gap-x-6 gap-y-2.5">{children}</div>
+  return <div className="flex flex-wrap gap-x-6 gap-y-2">{children}</div>
 }
 
 /** 概览信息组的一项：标签是小号灰字，值在下面。 */
