@@ -66,18 +66,21 @@ export function Billing({ node }: { node: Node }) {
     items.push(<Item key="t" label={tr("本月流量", "Traffic this cycle")}>{bytes(used)}</Item>)
   }
   if (!items.length) return null
-  return (
-    <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted-foreground">
-      {items}
-    </div>
-  )
+  // 1.17.0：并进详情页的概览信息组（哪吒那种「小标签在上、值在下」），自己只占一行。
+  return <InfoRow>{items}</InfoRow>
 }
 
-function Item({ label, children }: { label: string; children: React.ReactNode }) {
+/** 概览信息组的一行：一串「标签 / 值」，放不下自动换行。 */
+export function InfoRow({ children }: { children: React.ReactNode }) {
+  return <div className="flex flex-wrap gap-x-6 gap-y-2.5">{children}</div>
+}
+
+/** 概览信息组的一项：标签是小号灰字，值在下面。 */
+export function Item({ label, children, title }: { label: string; children: React.ReactNode; title?: string }) {
   return (
-    <div className="flex min-w-0 items-baseline gap-2">
-      <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">{label}</span>
-      <span className="tnum min-w-0 text-foreground/80">{children}</span>
+    <div className="min-w-0" title={title}>
+      <div className="whitespace-nowrap text-xs text-muted-foreground">{label}</div>
+      <div className="tnum mt-0.5 text-[13px]">{children}</div>
     </div>
   )
 }
