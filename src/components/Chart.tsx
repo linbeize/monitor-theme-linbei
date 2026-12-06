@@ -146,6 +146,7 @@ export function TimeChart({
   wheelZoom,
   renderTooltip,
   robust,
+  window: fixedWindow,
 }: {
   rows: ChartRow[]
   series: ChartSeries[]
@@ -191,6 +192,11 @@ export function TimeChart({
    * 一条乱跳的线路不再把其余几条挤成一团。超出轴顶的点在图顶标小三角，悬停照样给真值。
    */
   robust?: boolean
+  /**
+   * 固定的时间窗 [起, 止]（毫秒，1.18.1）：「实时」档用它把轴钉在「现在往前 60 秒」，
+   * 新点从右边进、旧点从左边出 —— 不传就按数据自身的首尾。
+   */
+  window?: [number, number]
 }) {
   const box = useRef<HTMLDivElement>(null)
   const tip = useRef<HTMLDivElement>(null)
@@ -235,8 +241,8 @@ export function TimeChart({
   const h = size.h
   const plotW = Math.max(1, w - left - RIGHT)
   const plotH = Math.max(1, h - TOP - BOTTOM)
-  const t0 = view.length ? view[0].ts : 0
-  const t1 = view.length ? view[view.length - 1].ts : 1
+  const t0 = fixedWindow ? fixedWindow[0] : view.length ? view[0].ts : 0
+  const t1 = fixedWindow ? fixedWindow[1] : view.length ? view[view.length - 1].ts : 1
   const span = Math.max(1, t1 - t0)
 
   // 刻度：零起点用 quarters(top)；自动档拿数据量程取整齐步长，但量程至少摊开
