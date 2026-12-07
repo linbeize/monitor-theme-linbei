@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react"
 import { t } from "./i18n.ts"
-import { recordLive } from "./live.ts"
 
 /**
  * 一次上报的实时读数。前十二个是**核心**（列表页的四个读数格、上传下载与总流量都靠它们）；
@@ -259,8 +258,6 @@ export function useNodes() {
       //   仍会走到这里。React 18+ 本身不报警也不会崩，但把请求/帧的收尾写干净，代价为零。
       if (!disposed) {
         setNodes(safe)
-        // 实时读数的短期缓存（1.17.0）：详情页「实时」那一档从这里取。
-        recordLive(safe)
         setError(null)
         setClosed(false)
       }

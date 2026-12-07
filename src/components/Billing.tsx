@@ -29,41 +29,43 @@ export function Billing({ node }: { node: Node }) {
 
   const tone = days === null ? "" : days <= URGENT_DAYS ? "text-destructive font-medium" : days <= EXPIRING_DAYS ? "font-medium text-[oklch(0.62_0.16_60)]" : ""
   const items: React.ReactNode[] = []
-  if (price) items.push(<Item key="p" label={tr("价格", "Price")}>{money(price, node.currency)}{cycle ? `/${cycle}` : ""}</Item>)
+  // 1.18.1：收成三项，次要的放进悬停提示（重置日、计费方式、剩余价值的原币种）。
+  if (limit || used > 0) {
+    const pct = limit ? percent(used, limit) : 0
+    items.push(
+      <Item key="t" label={tr("本月流量", "Traffic this cycle")} title={resetDay > 0 ? tr(`每月 ${resetDay} 日重置`, `resets on day ${resetDay}`) : undefined}>
+        {limit ? pair(used, limit) : bytes(used)}
+        {limit > 0 && (
+          <span className="mt-1 block h-[3px] w-full max-w-28 overflow-hidden rounded-full bg-muted">
+            <span className="block h-full rounded-full" style={{ width: `${pct}%`, background: usageColor(pct) }} />
+          </span>
+        )}
+      </Item>,
+    )
+  }
+  if (price) {
+    const remainText = remain === null ? "" : remainCny !== null ? `≈ ¥${remainCny.toFixed(0)}` : money(remain, node.currency)
+    items.push(
+      <Item
+        key="p"
+        label={tr("价格", "Price")}
+        title={remain !== null ? tr(`剩余价值 ${money(remain, node.currency)}${remainCny !== null ? ` ≈ ¥${remainCny.toFixed(2)}` : ""}`, `remaining value ${money(remain, node.currency)}${remainCny !== null ? ` ≈ ¥${remainCny.toFixed(2)}` : ""}`) : undefined}
+      >
+        {money(price, node.currency)}{cycle ? `/${cycle}` : ""}
+        {remainText && <span className="text-muted-foreground"> · {tr("剩", "left")} {remainText}</span>}
+      </Item>,
+    )
+  }
   if (days !== null) {
     const date = node.expires_at ? String(node.expires_at).slice(0, 10) : ""
     items.push(
-      <Item key="e" label={tr("到期", "Expires")}>
-        {date && <span className="mr-1.5">{date}</span>}
+      <Item key="e" label={tr("到期", "Expires")} title={date || undefined}>
         <span className={tone}>
-          {days < 0 ? tr(`已过期 ${-days} 天`, `expired ${-days}d ago`) : days === 0 ? tr("今天", "today") : tr(`剩余 ${days} 天`, `${days} days left`)}
+          {days < 0 ? tr(`已过期 ${-days} 天`, `expired ${-days}d ago`) : days === 0 ? tr("今天到期", "today") : tr(`剩余 ${days} 天`, `${days} days left`)}
         </span>
+        {date && <span className="text-muted-foreground"> · {date}</span>}
       </Item>,
     )
-  }
-  if (remain !== null) {
-    items.push(
-      <Item key="r" label={tr("剩余价值", "Remaining value")}>
-        {money(remain, node.currency)}
-        {remainCny !== null && <span className="ml-1 text-muted-foreground">≈ ¥{remainCny.toFixed(2)}</span>}
-      </Item>,
-    )
-  }
-  if (limit) {
-    const pct = percent(used, limit)
-    items.push(
-      <Item key="t" label={tr("本月流量", "Traffic this cycle")}>
-        <span className="inline-flex flex-wrap items-center gap-x-2">
-          <span className="whitespace-nowrap">{pair(used, limit)}</span>
-          <span className="inline-block h-[3px] w-16 overflow-hidden rounded-full bg-muted align-middle">
-            <span className="block h-full rounded-full" style={{ width: `${pct}%`, background: usageColor(pct) }} />
-          </span>
-          {resetDay > 0 && <span className="whitespace-nowrap text-muted-foreground">{tr(`每月 ${resetDay} 日重置`, `resets on day ${resetDay}`)}</span>}
-        </span>
-      </Item>,
-    )
-  } else if (used > 0 && items.length) {
-    items.push(<Item key="t" label={tr("本月流量", "Traffic this cycle")}>{bytes(used)}</Item>)
   }
   if (!items.length) return null
   // 1.18.0：只给出这几项，由详情页并进概览那一整段（不再自己占一行）。
@@ -80,7 +82,7 @@ export function Item({ label, children, title }: { label: string; children: Reac
   return (
     <div className="min-w-0" title={title}>
       <div className="whitespace-nowrap text-xs text-muted-foreground">{label}</div>
-      <div className="tnum mt-0.5 text-[13px]">{children}</div>
+      <div className="tnum mt-0.5 truncate text-[13px]">{children}</div>
     </div>
   )
 }
