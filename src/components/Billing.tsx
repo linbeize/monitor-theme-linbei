@@ -52,7 +52,7 @@ export function Billing({ node }: { node: Node }) {
         title={remain !== null ? tr(`剩余价值 ${money(remain, node.currency)}${remainCny !== null ? ` ≈ ¥${remainCny.toFixed(2)}` : ""}`, `remaining value ${money(remain, node.currency)}${remainCny !== null ? ` ≈ ¥${remainCny.toFixed(2)}` : ""}`) : undefined}
       >
         {money(price, node.currency)}{cycle ? `/${cycle}` : ""}
-        {remainText && <span className="text-muted-foreground"> · {tr("剩", "left")} {remainText}</span>}
+        {remainText && <span className="mt-0.5 block text-muted-foreground">{tr("剩余价值", "left")} {remainText}</span>}
       </Item>,
     )
   }
@@ -63,7 +63,7 @@ export function Billing({ node }: { node: Node }) {
         <span className={tone}>
           {days < 0 ? tr(`已过期 ${-days} 天`, `expired ${-days}d ago`) : days === 0 ? tr("今天到期", "today") : tr(`剩余 ${days} 天`, `${days} days left`)}
         </span>
-        {date && <span className="text-muted-foreground"> · {date}</span>}
+        {date && <span className="mt-0.5 block text-muted-foreground">{date}</span>}
       </Item>,
     )
   }
