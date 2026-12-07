@@ -1,3 +1,5 @@
+import { ArrowDownUp, CalendarClock, Tag } from "lucide-react"
+
 import { usageColor } from "@/components/Meter"
 import type { Node } from "@/lib/api"
 import { CYCLE_MONTHS } from "@/lib/cost"
@@ -33,7 +35,7 @@ export function Billing({ node }: { node: Node }) {
   if (limit || used > 0) {
     const pct = limit ? percent(used, limit) : 0
     items.push(
-      <Item key="t" label={tr("本月流量", "Traffic this cycle")} title={resetDay > 0 ? tr(`每月 ${resetDay} 日重置`, `resets on day ${resetDay}`) : undefined}>
+      <Item key="t" icon={ArrowDownUp} label={tr("本月流量", "Traffic this cycle")} title={resetDay > 0 ? tr(`每月 ${resetDay} 日重置`, `resets on day ${resetDay}`) : undefined}>
         {limit ? pair(used, limit) : bytes(used)}
         {limit > 0 && (
           <span className="mt-1 block h-[3px] w-full max-w-28 overflow-hidden rounded-full bg-muted">
@@ -48,22 +50,23 @@ export function Billing({ node }: { node: Node }) {
     items.push(
       <Item
         key="p"
+        icon={Tag}
         label={tr("价格", "Price")}
         title={remain !== null ? tr(`剩余价值 ${money(remain, node.currency)}${remainCny !== null ? ` ≈ ¥${remainCny.toFixed(2)}` : ""}`, `remaining value ${money(remain, node.currency)}${remainCny !== null ? ` ≈ ¥${remainCny.toFixed(2)}` : ""}`) : undefined}
       >
         {money(price, node.currency)}{cycle ? `/${cycle}` : ""}
-        {remainText && <span className="text-muted-foreground"> · {tr("剩", "left")} {remainText}</span>}
+        {remainText && <span className="mt-0.5 block text-muted-foreground">{tr("剩余价值", "left")} {remainText}</span>}
       </Item>,
     )
   }
   if (days !== null) {
     const date = node.expires_at ? String(node.expires_at).slice(0, 10) : ""
     items.push(
-      <Item key="e" label={tr("到期", "Expires")} title={date || undefined}>
+      <Item key="e" icon={CalendarClock} label={tr("到期", "Expires")} title={date || undefined}>
         <span className={tone}>
           {days < 0 ? tr(`已过期 ${-days} 天`, `expired ${-days}d ago`) : days === 0 ? tr("今天到期", "today") : tr(`剩余 ${days} 天`, `${days} days left`)}
         </span>
-        {date && <span className="text-muted-foreground"> · {date}</span>}
+        {date && <span className="mt-0.5 block text-muted-foreground">{date}</span>}
       </Item>,
     )
   }
@@ -78,11 +81,20 @@ export function InfoRow({ children }: { children: React.ReactNode }) {
 }
 
 /** 概览信息组的一项：标签是小号灰字，值在下面。 */
-export function Item({ label, children, title }: { label: string; children: React.ReactNode; title?: string }) {
+export function Item({ label, children, title, icon: Icon }: {
+  label: string
+  children: React.ReactNode
+  title?: string
+  /** 标签前面的小图标（1.18.3）。 */
+  icon?: React.ComponentType<{ className?: string }>
+}) {
   return (
     <div className="min-w-0" title={title}>
-      <div className="whitespace-nowrap text-xs text-muted-foreground">{label}</div>
-      <div className="tnum mt-0.5 truncate text-[13px]">{children}</div>
+      <div className="flex items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground">
+        {Icon && <Icon className="size-3.5 shrink-0 opacity-70" />}
+        {label}
+      </div>
+      <div className="tnum mt-1 truncate text-sm font-medium">{children}</div>
     </div>
   )
 }

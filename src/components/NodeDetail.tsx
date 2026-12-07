@@ -4,7 +4,10 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { LOSS_SCALE, lossColor, TimeChart, type ChartSeries } from "@/components/Chart"
 import { PingTooltip } from "@/components/ChartTooltip"
 import { LatencyHeatmap } from "@/components/LatencyHeatmap"
+import { Activity, ArrowDownUp, Clock, Cpu, Gauge, HardDrive, MemoryStick, Network, Server } from "lucide-react"
+
 import { Billing, Item } from "@/components/Billing"
+import { usageColor } from "@/components/Meter"
 import { robustMax, windowStats, windowTotal } from "@/lib/robust"
 
 import { Button } from "@/components/ui/button"
@@ -215,11 +218,6 @@ function cpuLine(node: Node): string {
   return name || (cores > 0 ? tr(`${cores} 核`, `${cores} cores`) : "")
 }
 
-/** 图卡右上角那串：当前值在前（实时读数），这段时间的统计在后（1.18.0）。 */
-function withNow(now: string, stats: string): string {
-  return [now ? tr(`当前 ${now}`, `now ${now}`) : "", stats].filter(Boolean).join(" · ")
-}
-
 /** 本地时间 `YYYY-MM-DD HH:MM:SS`（启动时间 / 最后上报用）。 */
 function stamp(ms: number): string {
   const d = new Date(ms)
@@ -233,19 +231,97 @@ function stamp(ms: number): string {
  * （本月流量、价格、到期）。原来 17 项自由换行、参差不齐；次要的（内核、架构、启动时间、最后上报、
  * 累计流量、1/5/15 分钟负载的含义）挪进各项的悬停提示里。
  */
-function Facts({ node, memTotal, diskTotal, swapTotal }: {
+/** 实时读数里的一项：图标 + 标签、大号数字、可选的小进度条、一行小字（1.18.3）。 */
+function Metric({ icon: Icon, label, value, pct, sub, title }: {
+  icon: React.ComponentType<{ className?: string }>
+  label: string
+  value: React.ReactNode
+  /** 0~100；不传就没有条（网速、连接、负载这几项没有「满」可言）。 */
+  pct?: number
+  sub?: React.ReactNode
+  title?: string
+}) {
+  return (
+    <div className="min-w-0" title={title}>
+      <div className="flex items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground">
+        <Icon className="size-3.5 shrink-0 opacity-70" />
+        {label}
+      </div>
+      <div className="tnum mt-1 truncate text-[17px] font-semibold leading-6" style={pct !== undefined && pct >= 75 ? { color: usageColor(pct) } : undefined}>
+        {value}
+      </div>
+      {pct !== undefined && (
+        <div className="mt-1 h-[3px] w-full overflow-hidden rounded-full bg-muted">
+          <div className="h-full rounded-full transition-[width] duration-500" style={{ width: `${Math.min(100, Math.max(0, pct))}%`, background: usageColor(pct) }} />
+        </div>
+      )}
+      {sub && <div className="tnum mt-1 text-[11px] leading-4 text-muted-foreground [&>span]:truncate">{sub}</div>}
+    </div>
+  )
+}
+
+/** 上排：实时读数（离线没有读数时整排不画）。 */
+function LiveFacts({ node, memTotal, diskTotal, swapTotal }: {
   node: Node
   memTotal: number
   diskTotal: number
   swapTotal: number | null
 }) {
   const m = node.metrics
+  if (!m) return null
+  const memPct = memTotal > 0 ? percent(m.mem_used, memTotal) : 0
+  const diskPct = diskTotal > 0 ? percent(m.disk_used, diskTotal) : 0
+  const swapPct = swapTotal ? percent(m.swap_used ?? 0, swapTotal) : 0
+  const cores = node.cpu_cores > 0 ? tr(`${node.cpu_cores} 核`, `${node.cpu_cores} cores`) : ""
+  return (
+    <div className="grid grid-cols-2 gap-x-6 gap-y-3.5 sm:grid-cols-3 lg:grid-cols-6">
+      <Metric
+        icon={Gauge}
+        label={tr("网速", "Speed")}
+        value={<span className="whitespace-nowrap"><span className="text-ok">↓</span> {rate(m.net_rx)}</span>}
+        sub={<span className="whitespace-nowrap"><span className="text-[var(--chart-2)]">↑</span> {rate(m.net_tx)}</span>}
+      />
+      {m.tcp !== null && m.udp !== null && (
+        <Metric
+          icon={Network}
+          label="TCP / UDP"
+          value={<span className="whitespace-nowrap"><span className="text-[var(--chart-1)]">{m.tcp}</span> <span className="font-normal text-muted-foreground">/</span> <span className="text-[var(--chart-9)]">{m.udp}</span></span>}
+          sub={typeof m.procs === "number" && m.procs > 0 ? tr(`${m.procs} 进程`, `${m.procs} processes`) : undefined}
+        />
+      )}
+      <Metric icon={Cpu} label="CPU" value={`${m.cpu.toFixed(1)}%`} pct={m.cpu} sub={cores || undefined} title={cpuLine(node)} />
+      {memTotal > 0 && (
+        <Metric
+          icon={MemoryStick}
+          label={tr("内存", "Memory")}
+          value={`${memPct.toFixed(0)}%`}
+          pct={memPct}
+          sub={<>{bytes(m.mem_used)} / {bytes(memTotal)}{swapTotal ? <span className="block">{tr("交换", "Swap")} <span style={{ color: swapPct >= 75 ? usageColor(swapPct) : undefined }}>{swapPct.toFixed(0)}%</span> · {bytes(swapTotal)}</span> : null}</>}
+          title={swapTotal ? tr(`交换分区 ${bytes(m.swap_used ?? 0)} / ${bytes(swapTotal)}`, `swap ${bytes(m.swap_used ?? 0)} / ${bytes(swapTotal)}`) : undefined}
+        />
+      )}
+      {diskTotal > 0 && (
+        <Metric icon={HardDrive} label={tr("硬盘", "Disk")} value={`${diskPct.toFixed(0)}%`} pct={diskPct} sub={`${bytes(m.disk_used)} / ${bytes(diskTotal)}`} />
+      )}
+      <Metric
+        icon={Activity}
+        label={tr("负载", "Load")}
+        value={m.load[0].toFixed(2)}
+        sub={`5m ${m.load[1].toFixed(2)} · 15m ${m.load[2].toFixed(2)}`}
+        title={tr("1 / 5 / 15 分钟平均负载", "1 / 5 / 15 minute load average")}
+      />
+    </div>
+  )
+}
+
+/** 下排：基本信息（在线时长、系统、今日流量），后面接账单三项（由调用方放进同一个网格）。 */
+function StaticFacts({ node }: { node: Node }) {
+  const m = node.metrics
   const on = node.online
   const totalTx = m?.total_tx ?? node.total_tx ?? 0
   const totalRx = m?.total_rx ?? node.total_rx ?? 0
   const sys = [osName(node.os), node.arch].filter(Boolean).join(" · ")
   const sysTitle = [osName(node.os), node.kernel, node.arch, node.virt && node.virt !== "none" ? node.virt : ""].filter(Boolean).join(" · ")
-  const cpu = cpuLine(node)
   const statusText = on
     ? (m ? uptime(m.uptime) : tr("在线", "Online"))
     : deployed(node) ? (offlineSeconds(node) >= 60 ? tr(`离线 ${uptime(offlineSeconds(node))}`, `offline ${uptime(offlineSeconds(node))}`) : tr("离线", "Offline")) : tr("未接入", "Not connected")
@@ -255,28 +331,16 @@ function Facts({ node, memTotal, diskTotal, swapTotal }: {
   ].filter(Boolean).join("\n")
   return (
     <>
-      <Item label={on ? tr("在线时长", "Uptime") : tr("状态", "Status")} title={statusTitle}>
+      <Item icon={Clock} label={on ? tr("在线时长", "Uptime") : tr("状态", "Status")} title={statusTitle}>
         <span className="inline-flex items-center gap-1.5">
           <span className={`size-1.5 shrink-0 rounded-full ${on ? "bg-ok" : "bg-muted-foreground/50"}`} aria-hidden />
           {statusText}
         </span>
       </Item>
-      {sys && <Item label={tr("系统", "System")} title={sysTitle}>{sys}</Item>}
-      {cpu && <Item label="CPU" title={cpu}>{cpu}</Item>}
-      {memTotal > 0 && (
-        <Item label={tr("内存", "Memory")} title={swapTotal ? tr(`交换分区 ${bytes(swapTotal)}`, `swap ${bytes(swapTotal)}`) : undefined}>
-          {bytes(memTotal)}
-          {swapTotal ? <span className="text-muted-foreground"> · {tr("交换", "swap")} {bytes(swapTotal)}</span> : null}
-        </Item>
-      )}
-      {diskTotal > 0 && <Item label={tr("硬盘", "Disk")}>{bytes(diskTotal)}</Item>}
-      {m && (
-        <Item label={tr("负载", "Load")} title={tr("1 / 5 / 15 分钟平均负载", "1 / 5 / 15 minute load average")}>
-          {m.load.map((n) => n.toFixed(2)).join(" / ")}
-        </Item>
-      )}
-      <Item label={tr("今日流量", "Traffic today")} title={tr(`累计 ↓ ${bytes(totalRx)} · ↑ ${bytes(totalTx)}`, `all-time ↓ ${bytes(totalRx)} · ↑ ${bytes(totalTx)}`)}>
-        ↓ {bytes(node.day_rx)} · ↑ {bytes(node.day_tx)}
+      {sys && <Item icon={Server} label={tr("系统", "System")} title={sysTitle}>{sys}</Item>}
+      <Item icon={ArrowDownUp} label={tr("今日流量", "Traffic today")} title={tr(`累计 ↓ ${bytes(totalRx)} · ↑ ${bytes(totalTx)}`, `all-time ↓ ${bytes(totalRx)} · ↑ ${bytes(totalTx)}`)}>
+        <span className="whitespace-nowrap"><span className="text-ok">↓</span> {bytes(node.day_rx)}</span>
+        <span className="mt-0.5 block whitespace-nowrap text-xs font-normal text-muted-foreground"><span className="text-[var(--chart-2)]">↑</span> {bytes(node.day_tx)}</span>
       </Item>
     </>
   )
@@ -617,10 +681,14 @@ export function NodeDetail({ node, historyDays }: {
           <Country node={node} />
           <h2 className="truncate text-lg font-semibold tracking-tight">{node.name}</h2>
         </div>
-        {/* 1.18.1：整齐的网格（lg 五列 / sm 三列 / 手机两列），只留最常看的几项。 */}
-        <div className="grid grid-cols-2 gap-x-6 gap-y-2.5 sm:grid-cols-3 lg:grid-cols-5">
-          <Facts node={node} memTotal={memTotal} diskTotal={diskTotal} swapTotal={swapTotal} />
-          <Billing node={node} />
+        {/* 1.18.3：概览放进一张卡片，上排实时读数（图标 + 大号数字 + 小进度条），下排基本信息，
+            中间一条细线；离线没有读数时上排与那条线都不画。 */}
+        <div className="rounded-2xl border bg-card px-4 py-3 shadow-lg shadow-border/60 dark:shadow-none">
+          <LiveFacts node={node} memTotal={memTotal} diskTotal={diskTotal} swapTotal={swapTotal} />
+          <div className={`grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3 lg:grid-cols-6 ${node.metrics ? "mt-3 border-t border-border/70 pt-3" : ""}`}>
+            <StaticFacts node={node} />
+            <Billing node={node} />
+          </div>
         </div>
       </div>
 
@@ -838,9 +906,9 @@ export function NodeDetail({ node, historyDays }: {
         <div
           ref={chartBox}
           style={chartTop ? ({ "--fit-h": `calc(100svh - ${Math.round(chartTop)}px - 3.75rem)` } as React.CSSProperties) : undefined}
-          className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:h-[var(--fit-h)] lg:min-h-[22rem] lg:grid-cols-3 lg:grid-rows-2"
+          className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:h-[var(--fit-h)] lg:min-h-[20rem] lg:grid-cols-3 lg:grid-rows-2"
         >
-          <Panel fit title={tr("网络速率", "Network speed")} extra={withNow(m ? `↓ ${rate(m.net_rx)} ↑ ${rate(m.net_tx)}` : "", stats.rate)}>
+          <Panel fit title={tr("网络速率", "Network speed")} extra={stats.rate}>
             <TimeChart
               rows={metricRows}
               series={S.rate}
@@ -853,7 +921,7 @@ export function NodeDetail({ node, historyDays }: {
             />
           </Panel>
 
-          <Panel fit title={tr("TCP / UDP 连接", "TCP / UDP connections")} extra={withNow(m && m.tcp !== null && m.udp !== null ? `${m.tcp} / ${m.udp}` : "", stats.conn)}>
+          <Panel fit title={tr("TCP / UDP 连接", "TCP / UDP connections")} extra={stats.conn}>
             <TimeChart
               rows={metricRows}
               series={S.conn}
@@ -873,7 +941,7 @@ export function NodeDetail({ node, historyDays }: {
             />
           </Panel>
 
-          <Panel fit title="CPU" extra={withNow(m ? `${m.cpu.toFixed(1)}%` : "", stats.cpu)}>
+          <Panel fit title="CPU" extra={stats.cpu}>
             <TimeChart
               rows={metricRows}
               series={S.cpu}
@@ -888,10 +956,7 @@ export function NodeDetail({ node, historyDays }: {
           <Panel
             fit
             title={memTotal > 0 ? `${tr("内存", "Memory")} · ${bytes(memTotal)}` : tr("内存", "Memory")}
-            extra={withNow(
-              m ? [bytes(m.mem_used), swapTotal ? `${tr("交换", "swap")} ${percent(m.swap_used ?? 0, swapTotal).toFixed(0)}%` : ""].filter(Boolean).join(" · ") : "",
-              stats.mem,
-            )}
+            extra={stats.mem}
           >
             {memTotal > 0 ? (
               <TimeChart
@@ -911,7 +976,7 @@ export function NodeDetail({ node, historyDays }: {
           <Panel
             fit
             title={diskTotal > 0 ? `${tr("硬盘", "Disk")} · ${bytes(diskTotal)}` : tr("硬盘", "Disk")}
-            extra={m && diskTotal > 0 ? tr(`已用 ${bytes(m.disk_used)} · ${percent(m.disk_used, diskTotal).toFixed(0)}%`, `used ${bytes(m.disk_used)} · ${percent(m.disk_used, diskTotal).toFixed(0)}%`) : stats.disk}
+            extra={stats.disk}
           >
             {diskTotal > 0 ? (
               <TimeChart
