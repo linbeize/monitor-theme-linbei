@@ -6,10 +6,7 @@ import { PingTooltip } from "@/components/ChartTooltip"
 import { LatencyHeatmap } from "@/components/LatencyHeatmap"
 import { Billing, Item } from "@/components/Billing"
 import { robustMax, windowStats, windowTotal } from "@/lib/robust"
-import { liveRows, useLiveVersion } from "@/lib/live"
 
-/** 「实时」档画多长（1.18.1）：最近 60 秒。 */
-const LIVE_SPAN = 60_000
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Country, deployed, offlineSeconds } from "@/components/NodeCard"
@@ -313,17 +310,11 @@ export function NodeDetail({ node, historyDays }: {
   // Each tab keeps its own range: a 7-day trend and a 1-hour trace answer
   // different questions.
   // 资源页默认「实时」（hours = 0，1.17.0）：画的是这个标签页收到的实时读数（@/lib/live），不请求历史。
-  const [ranges, setRanges] = useState({ resources: 0, latency: 6 })
+  const [ranges, setRanges] = useState({ resources: 1, latency: 6 })
   // 可选窗口按保留天数生成（老 hub 按 7 天，结果与 1.15.x 那排逐字相同）。
   const RANGES = rangesFor(historyDays)
-  const RANGES_FOR = { resources: [{ hours: 0, label: tr("实时", "Live") }, ...RANGES], latency: RANGES }
+  const RANGES_FOR = { resources: RANGES, latency: RANGES }
   const hours = ranges[tab]
-  /** 资源页的「实时」档：图表画内存里缓存的实时读数，不向 hub 要历史。 */
-  const live = tab === "resources" && hours === 0
-  /** 给图表定时间轴粒度用：实时档按 10 分钟算（刻度到秒）。 */
-  const chartHours = live ? 1 / 60 : hours
-  /** 实时档的时间轴：现在往前 60 秒（每来一帧重算，线从右往左走）。 */
-  const liveWindow: [number, number] | undefined = live ? [Date.now() - LIVE_SPAN, Date.now()] : undefined
   const [smooth, setSmooth] = useState(false)
   // Probes switched off. Hiding a slow one is what makes the fast ones readable,
   // as the axis rescales to what remains.
@@ -360,8 +351,6 @@ export function NodeDetail({ node, historyDays }: {
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
-    // 实时档不要历史（1.17.0）：数据来自 WS 帧的短期缓存。
-    if (tab === "resources" && hours === 0) return
     let active = true
     // ★请求要真的能取消（2026-11-09 补）：原来只靠 `active` 挡住 setState，请求本身还会跑满
     //   30 秒 —— 快速切机器 / 切页签 / 连点「重试」时，旧窗口继续在 hub 那边建，而 hub 的
@@ -444,17 +433,10 @@ export function NodeDetail({ node, historyDays }: {
   )
 
   // The hub answers in seconds; the time axis requires milliseconds.
-  const liveVersion = useLiveVersion()
-  const metricRows = useMemo(() => {
-    // 实时档只取最近 LIVE_SPAN（1.18.1）：手机切到后台时浏览器会停掉实时数据，回来后旧的一截
-    // 和新的一截隔着几分钟空白、线断成两段 —— 只看最近 60 秒，旧的那截很快就从左边移出去。
-    const rows: Point[] = live
-      ? liveRows(node.id).filter((r) => r.ts >= Date.now() - LIVE_SPAN)
-      : (data?.metrics ?? []).map((m) => ({ ...m, ts: m.ts * 1_000 }))
-    return rows
-    // liveVersion：实时档每来一帧就重取一次缓存。
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, live, liveVersion, node.id])
+  const metricRows = useMemo(
+    () => (data?.metrics ?? []).map((m) => ({ ...m, ts: m.ts * 1_000 })),
+    [data],
+  )
 
   // Axis tops for the two panels with no capacity to measure against. CPU and a
   // transfer rate do not express fullness: against a fixed 0-100, a machine
@@ -659,7 +641,6 @@ export function NodeDetail({ node, historyDays }: {
                 active={hours === r.hours}
                 onClick={() => setRanges((all) => ({ ...all, [tab]: r.hours }))}
               >
-                {r.hours === 0 && <span className="mr-1.5 inline-block size-1.5 animate-pulse rounded-full bg-ok align-middle" aria-hidden />}
                 {r.label}
               </Tab>
             ))}
@@ -683,11 +664,11 @@ export function NodeDetail({ node, historyDays }: {
           **切回本页签的那一帧** —— effect 把 data 清空之前 —— 就会抛 TypeError、整棵树被
           React 卸载，整页空白。2026-10-09 在演示站实测到；metricRows 已经兜过底
           （`data?.metrics ?? []`），长度口径一致。回归哨兵见 tools/verify_detail_charts.mjs 的「三」。 */}
-      {!live && !data ? (
+      {!data ? (
         <div className="rounded-2xl border bg-card px-4 py-3 shadow-lg shadow-border/60 dark:shadow-none">
           <Skeleton className="h-40 w-full" />
         </div>
-      ) : !live && failed ? (
+      ) : failed ? (
         <EmptyPanel tone="error">
           {tr("读取历史数据失败：", "Failed to load history: ")}{failed}
           <span className="mt-3 block">
@@ -850,11 +831,7 @@ export function NodeDetail({ node, historyDays }: {
           </>
         )
       ) : metricRows.length === 0 ? (
-        <EmptyPanel>
-          {live
-            ? (m ? tr("正在接收实时数据…", "Waiting for live data…") : tr("这台机器现在没有实时数据，选上面的时间范围看历史", "No live data right now — pick a range above for history"))
-            : tr("这段时间没有历史数据", "No history in this range")}
-        </EmptyPanel>
+        <EmptyPanel>{tr("这段时间没有历史数据", "No history in this range")}</EmptyPanel>
       ) : (
         // ★1.18.0：图表样式回到 1.16（标题小字、统计在右、内存 / 硬盘按容量画）；布局三列两行，
         //   lg 起整块高度 = 一屏剩下的高度（与延迟页同一个量法），不用往下翻。更窄的屏照旧往下排。
@@ -867,8 +844,7 @@ export function NodeDetail({ node, historyDays }: {
             <TimeChart
               rows={metricRows}
               series={S.rate}
-              hours={chartHours}
-              window={liveWindow}
+              hours={hours}
               top={tops.rate}
               unit="/s"
               yFormat={axisBytes}
@@ -881,8 +857,7 @@ export function NodeDetail({ node, historyDays }: {
             <TimeChart
               rows={metricRows}
               series={S.conn}
-              hours={chartHours}
-              window={liveWindow}
+              hours={hours}
               top={tops.conn}
               label={tr("TCP / UDP 连接数走势", "TCP / UDP connections over time")}
             />
@@ -892,8 +867,7 @@ export function NodeDetail({ node, historyDays }: {
             <TimeChart
               rows={metricRows}
               series={S.procs}
-              hours={chartHours}
-              window={liveWindow}
+              hours={hours}
               top={tops.procs}
               label={tr("进程数走势", "Processes over time")}
             />
@@ -903,8 +877,7 @@ export function NodeDetail({ node, historyDays }: {
             <TimeChart
               rows={metricRows}
               series={S.cpu}
-              hours={chartHours}
-              window={liveWindow}
+              hours={hours}
               top={tops.cpu}
               unit="%"
               format={(v) => `${v.toFixed(1)}%`}
@@ -924,9 +897,8 @@ export function NodeDetail({ node, historyDays }: {
               <TimeChart
                 rows={metricRows}
                 series={memSeries}
-                hours={chartHours}
-                window={liveWindow}
-                top={Math.max(memTotal, swapTotal ?? 0)}
+                hours={hours}
+                  top={Math.max(memTotal, swapTotal ?? 0)}
                 yFormat={axisBytes}
                 format={(v) => bytes(v)}
                 label={tr("内存使用量走势", "Memory usage over time")}
@@ -945,9 +917,8 @@ export function NodeDetail({ node, historyDays }: {
               <TimeChart
                 rows={metricRows}
                 series={S.disk}
-                hours={chartHours}
-                window={liveWindow}
-                top={diskTotal}
+                hours={hours}
+                  top={diskTotal}
                 yFormat={axisBytes}
                 format={(v) => bytes(v)}
                 label={tr("硬盘使用量走势", "Disk usage over time")}

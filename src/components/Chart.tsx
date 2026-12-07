@@ -146,7 +146,6 @@ export function TimeChart({
   wheelZoom,
   renderTooltip,
   robust,
-  window: fixedWindow,
 }: {
   rows: ChartRow[]
   series: ChartSeries[]
@@ -192,11 +191,6 @@ export function TimeChart({
    * 一条乱跳的线路不再把其余几条挤成一团。超出轴顶的点在图顶标小三角，悬停照样给真值。
    */
   robust?: boolean
-  /**
-   * 固定的时间窗 [起, 止]（毫秒，1.18.1）：「实时」档用它把轴钉在「现在往前 60 秒」，
-   * 新点从右边进、旧点从左边出 —— 不传就按数据自身的首尾。
-   */
-  window?: [number, number]
 }) {
   const box = useRef<HTMLDivElement>(null)
   const tip = useRef<HTMLDivElement>(null)
@@ -241,8 +235,8 @@ export function TimeChart({
   const h = size.h
   const plotW = Math.max(1, w - left - RIGHT)
   const plotH = Math.max(1, h - TOP - BOTTOM)
-  const t0 = fixedWindow ? fixedWindow[0] : view.length ? view[0].ts : 0
-  const t1 = fixedWindow ? fixedWindow[1] : view.length ? view[view.length - 1].ts : 1
+  const t0 = view.length ? view[0].ts : 0
+  const t1 = view.length ? view[view.length - 1].ts : 1
   const span = Math.max(1, t1 - t0)
 
   // 刻度：零起点用 quarters(top)；自动档拿数据量程取整齐步长，但量程至少摊开
@@ -356,8 +350,7 @@ export function TimeChart({
   //   格式却取页签量程 —— 30 天窗口里放大到两小时，8 枚刻度相隔十几分钟却全印成「10/15」，
   //   放大了反而看不出时间。
   // 退化的单点区间（t1===t0）才回落到页签量程；正常有区间时一律按可见跨度格式。
-  // 1.17.0：下限从 1 小时放到 30 秒 ——「实时」那几分钟要刻度到秒（clockFor ≤ 0.5 小时那一档）。
-  const clock = clockFor(t1 > t0 ? Math.max(1 / 120, (t1 - t0) / 3.6e6) : hours)
+  const clock = clockFor(t1 > t0 ? Math.max(1, (t1 - t0) / 3.6e6) : hours)
   // 撞在一起的刻度标签直接丢掉（原来靠 recharts 的 minTickGap，这里自己算）：
   // 按 11px 的近似字宽排一遍，与前一个标签的右沿重叠就不画。
   const keptX: number[] = []
