@@ -1,3 +1,4 @@
+import { useMemo } from "react"
 import { Activity, Search, X } from "lucide-react"
 
 import type { Node } from "@/lib/api"
@@ -24,7 +25,7 @@ export function Overview({ nodes, filter, onChange, shown, onCompare }: {
   /** 进延迟对比页。 */
   onCompare: () => void
 }) {
-  const s: Summary = summarize(nodes)
+  const s: Summary = useMemo(() => summarize(nodes), [nodes])
   const set = (patch: Partial<ListFilter>) => onChange({ ...filter, ...patch })
   const filtering = !isDefault({ ...filter, sort: "default" })
 
@@ -63,7 +64,7 @@ export function Overview({ nodes, filter, onChange, shown, onCompare }: {
               {st.label()}
               {/* 「即将到期」那颗带上台数（1.15.0：总览条那格换成了每月成本，到期数挪到这里）。 */}
               {st.key === "expiring" && s.expiring > 0 && (
-                <span className={`ml-1 tabular-nums ${filter.st === st.key ? "" : "text-[oklch(0.62_0.16_60)]"}`}>{s.expiring}</span>
+                <span className={`ml-1 tabular-nums ${filter.st === st.key ? "" : "text-warn-ink"}`}>{s.expiring}</span>
               )}
             </button>
           ))}
@@ -88,7 +89,7 @@ export function Overview({ nodes, filter, onChange, shown, onCompare }: {
       </div>
 
       {s.countries.length > 1 && (
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={tr("按地区筛选", "Filter by region")}>
+        <div className="header-tools -mx-1 flex flex-nowrap items-center gap-1.5 overflow-x-auto px-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0" role="group" aria-label={tr("按地区筛选", "Filter by region")}>
           {s.countries.map(([cc, count]) => (
             <button
               key={cc}
@@ -96,7 +97,7 @@ export function Overview({ nodes, filter, onChange, shown, onCompare }: {
               aria-pressed={filter.cc === cc}
               onClick={() => set({ cc: filter.cc === cc ? "" : cc })}
               title={cc}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs tabular-nums transition-colors ${
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs tabular-nums transition-colors ${
                 filter.cc === cc ? "border-foreground bg-foreground text-background" : "bg-card text-muted-foreground hover:text-foreground"
               }`}
             >
@@ -130,7 +131,7 @@ export function Overview({ nodes, filter, onChange, shown, onCompare }: {
  * 悬停看分币种明细与汇率；ExchangeRate-API 的条款要求注明来源，所以下面那行小字带个链接。
  */
 function CostTile({ nodes }: { nodes: Node[] }) {
-  const cost = monthlyCost(nodes)
+  const cost = useMemo(() => monthlyCost(nodes), [nodes])
   const base = "CNY"
   const rates = useRates(base, cost.byCurrency.size > 0)
   const total = rates ? convert(cost.byCurrency, rates.rates, base) : null
@@ -160,33 +161,17 @@ function CostTile({ nodes }: { nodes: Node[] }) {
 /** 金额：百元以上取整、带千分位；以下留两位。 */
 const amount = (n: number) => (n >= 100 ? Math.round(n).toLocaleString("en-US") : n.toFixed(2))
 
-function Tile({ label, value, sub, tone, active, onClick, title }: {
+function Tile({ label, value, sub, title }: {
   label: string
   value: string
   sub: React.ReactNode
-  tone?: "warn"
-  active?: boolean
-  onClick?: () => void
   title?: string
 }) {
-  const body = (
-    <>
+  return (
+    <div className="min-w-0 rounded-xl border bg-card px-3 py-2.5 text-left" title={title}>
       <div className="text-xs text-muted-foreground">{label}</div>
-      <div
-        className="tnum mt-0.5 truncate text-[15px] font-semibold leading-5"
-        style={tone === "warn" ? { color: "oklch(0.62 0.16 60)" } : undefined}
-      >
-        {value}
-      </div>
+      <div className="tnum mt-0.5 truncate text-[15px] font-semibold leading-5">{value}</div>
       <div className="tnum truncate text-xs text-muted-foreground">{sub}</div>
-    </>
-  )
-  const cls = `min-w-0 rounded-xl border bg-card px-3 py-2.5 text-left ${active ? "ring-2 ring-foreground/70" : ""}`
-  return onClick ? (
-    <button type="button" onClick={onClick} aria-pressed={active} className={`${cls} transition-colors hover:bg-muted/40`}>
-      {body}
-    </button>
-  ) : (
-    <div className={cls} title={title}>{body}</div>
+    </div>
   )
 }

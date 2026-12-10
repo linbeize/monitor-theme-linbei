@@ -41,7 +41,8 @@ export function parseRates(body: unknown, base: string): Rates | null {
 }
 
 export function useRates(base: string, enabled: boolean): Rates | null {
-  const [rates, setRates] = useState<Rates | null>(() => (enabled ? readCache(base) : null))
+  const [fetched, setFetched] = useState<Rates | null>(null)
+  const rates = enabled ? (fetched?.base === base ? fetched : readCache(base)) : null
   useEffect(() => {
     if (!enabled || rates) return
     const control = new AbortController()
@@ -52,7 +53,7 @@ export function useRates(base: string, enabled: boolean): Rates | null {
         const got = parseRates(body, base)
         if (!got) return
         try { localStorage.setItem(`fx:${base}`, JSON.stringify({ ...got, at: Date.now() })) } catch { /* 写不进也无所谓 */ }
-        setRates(got)
+        setFetched(got)
       })
       .catch(() => { /* 取不到就分币种显示 */ })
       .finally(() => clearTimeout(timer))

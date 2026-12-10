@@ -75,8 +75,12 @@ export function ComparePage({ nodes, onOpen, onBack }: {
     const now = Date.now()
     const fresh = new Map<number, Got>()
     for (const id of list) {
-      const hit = cache.get(`${id}:${hours}`)
-      if (hit && now - hit.at < TTL) fresh.set(id, hit.data)
+      const key = `${id}:${hours}`
+      const hit = cache.get(key)
+      if (hit) {
+        if (now - hit.at < TTL) fresh.set(id, hit.data)
+        else cache.delete(key)
+      }
     }
     // oxlint-disable-next-line react/set-state-in-effect
     setData(new Map(fresh))
@@ -159,7 +163,7 @@ export function ComparePage({ nodes, onOpen, onBack }: {
         <table className="w-full text-sm tabular-nums">
           <thead className="text-xs text-muted-foreground">
             <tr className="[&>th]:px-3 [&>th]:py-2.5 [&>th]:font-normal">
-              <th className="sticky left-0 bg-card text-left">
+              <th className="sticky left-0 z-10 border-r border-border/50 bg-card text-left">
                 <button type="button" onClick={() => setBy(null)} className={by === null ? "font-medium text-foreground" : "hover:text-foreground"}>
                   {tr("节点", "Node")}
                 </button>
@@ -182,14 +186,26 @@ export function ComparePage({ nodes, onOpen, onBack }: {
             {rows.map(({ node, cells, loaded, failed: bad }) => (
               <tr
                 key={node.id}
-                onClick={() => onOpen(node.id)}
+                onClick={(e) => {
+                  if (e.target instanceof Element && e.target.closest("a")) return
+                  if (window.getSelection()?.toString()) return
+                  onOpen(node.id)
+                }}
                 className="cursor-pointer border-t transition-colors hover:bg-muted/40 [&>td]:px-3 [&>td]:py-2"
               >
-                <td className="sticky left-0 bg-card">
-                  <span className="flex items-center gap-2 whitespace-nowrap">
+                <td className="sticky left-0 z-10 border-r border-border/50 bg-card">
+                  <a
+                    href={`/node/${node.id}?tab=latency`}
+                    onClick={(e) => {
+                      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
+                      e.preventDefault()
+                      onOpen(node.id)
+                    }}
+                    className="flex items-center gap-2 whitespace-nowrap rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-foreground"
+                  >
                     <Country node={node} />
                     <span className={node.online ? "" : "text-muted-foreground"}>{node.name}</span>
-                  </span>
+                  </a>
                 </td>
                 {columns.map((c) => {
                   const cell = cells.get(c.id)

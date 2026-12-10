@@ -127,20 +127,18 @@ function useNodeRoute() {
     addEventListener("popstate", sync)
     return () => removeEventListener("popstate", sync)
   }, [])
-  return [
-    id,
-    (next: Route) => {
-      const target = next === null ? "/" : next === "compare" ? "/compare" : `/node/${next}`
-      // ★同址不 push（2026-10-15 审出来）：站名按钮在列表页点一下也会 push 一条与当前逐字相同的
-      //   记录，之后「后退」第一次看着像没反应（URL 没变、页面没动）。相同就只回到顶部。
-      // ★（2026-10-16 审出）判据只看 pathname、不看查询串：搜索删掉后列表地址可能残留 `?q=…`
-      //   （老书签 / 历史条目），带着查询串比会把「同一个列表」当换址、再 push 一条死记录。
-      //   详情页 `?tab=` 由页签自己写，也不该参与这里的判断。
-      if (target !== location.pathname) history.pushState({}, "", target)
-      setId(next)
-      scrollTo(0, 0)
-    },
-  ] as const
+  const go = useCallback((next: Route) => {
+    const target = next === null ? "/" : next === "compare" ? "/compare" : `/node/${next}`
+    // ★同址不 push（2026-10-15 审出来）：站名按钮在列表页点一下也会 push 一条与当前逐字相同的
+    //   记录，之后「后退」第一次看着像没反应（URL 没变、页面没动）。相同就只回到顶部。
+    // ★（2026-10-16 审出）判据只看 pathname、不看查询串：搜索删掉后列表地址可能残留 `?q=…`
+    //   （老书签 / 历史条目），带着查询串比会把「同一个列表」当换址、再 push 一条死记录。
+    //   详情页 `?tab=` 由页签自己写，也不该参与这里的判断。
+    if (target !== location.pathname) history.pushState({}, "", target)
+    setId(next)
+    scrollTo(0, 0)
+  }, [])
+  return [id, go] as const
 }
 
 const DARK_MEDIA = matchMedia("(prefers-color-scheme: dark)")
@@ -344,8 +342,8 @@ export default function App() {
   }, [filter, route])
 
   /** 进详情 / 回列表。 */
-  const openNode = (id: number) => go(id)
-  const openList = () => go(null)
+  const openNode = useCallback((id: number) => go(id), [go])
+  const openList = useCallback(() => go(null), [go])
 
   // `/node/{id}` is a page people bookmark and share, so the tab needs the node's
   // name. The site name rather than a fixed string, since the hub lets an operator
@@ -473,7 +471,7 @@ export default function App() {
           ) : selected ? (
             <Suspense fallback={<DetailSkeleton hasConnections={!!selected.metrics} />}>
               {/* 整页详情：保留天数要一起给它（时间范围那排按钮按它生成）。 */}
-              <NodeDetail node={selected} historyDays={me.history_days} />
+              <NodeDetail key={selected.id} node={selected} historyDays={me.history_days} onBack={openList} />
             </Suspense>
           ) : (
             <p className="py-16 text-center text-sm text-muted-foreground">
@@ -591,7 +589,7 @@ function SiteIcon() {
  *   进度不重置 —— 线上多/少一台不会让列表整段重挂（那正是 2026-10-15 修掉的闪烁）。
  */
 function useProgressive(total: number, first = 24, step = 12): number {
-  const [limit, setLimit] = useState(() => Math.min(total, first))
+  const [limit, setLimit] = useState(first)
   useEffect(() => {
     if (limit >= total) return
     const timer = setTimeout(() => setLimit((n) => Math.min(total, n + step)), 0)
@@ -627,7 +625,7 @@ function NodeList({ nodes, onOpen, onWarm, empty }: {
         //   同一份口径见 index.css 的 .card-grid 与 tools/probe_grid_band.mjs。
         <div className="card-grid">
           {list.map((n) => (
-            <NodeCard key={n.id} node={n} onOpen={() => onOpen(n.id)} onWarm={onWarm} />
+            <NodeCard key={n.id} node={n} onOpen={onOpen} onWarm={onWarm} />
           ))}
         </div>
       )}

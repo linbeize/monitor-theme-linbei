@@ -61,10 +61,9 @@ export const lossColor = (loss: number) => (LOSS_SCALE.find((b) => loss <= b.max
 
 export type ChartRow = { ts: number } & Record<string, number | [number, number] | null | undefined>
 
-/** 左边留给 Y 轴刻度的宽度，与资源图原来的 `Y_WIDTH` 一致（否则各图 x 会错位）。 */
-const LEFT = 68
+/** 左边留给 Y 轴刻度的默认上限；未传 `left` 时按刻度文字宽度自适应。 */
 const RIGHT = 8
-const TOP = 6
+const TOP = 8
 const BOTTOM = 24
 /** 刻度字号（与原来 `AXIS.fontSize` 一致）。 */
 const FONT = 11
@@ -142,7 +141,7 @@ export function TimeChart({
   yFormat,
   label,
   domain = "zero",
-  left = LEFT,
+  left: leftProp,
   wheelZoom,
   renderTooltip,
   robust,
@@ -233,7 +232,6 @@ export function TimeChart({
 
   const w = size.w
   const h = size.h
-  const plotW = Math.max(1, w - left - RIGHT)
   const plotH = Math.max(1, h - TOP - BOTTOM)
   const t0 = view.length ? view[0].ts : 0
   const t1 = view.length ? view[view.length - 1].ts : 1
@@ -264,6 +262,19 @@ export function TimeChart({
   const yRange = Math.max(1e-9, scale.hi - scale.lo)
   /** 轴顶的值（带一点容差）：超出它的点在图顶标小三角。 */
   const hiTop = scale.hi + yRange * 0.002
+
+  // 默认的 Y 值格式：小数位**跟着刻度步长走**（提前到 plotW 之前，以便按刻度文字宽度自适应左边距）。
+  const yDigits = (() => {
+    const t = scale.ticks
+    if (t.length < 2) return 1
+    const step = Math.abs(t[1] - t[0])
+    for (let d = 0; d <= 3; d++) if (Math.abs(Math.round(step * 10 ** d) / 10 ** d - step) < step * 1e-9) return d
+    return 3
+  })()
+  const yLabel = yFormat ?? ((value: number) => String(Math.round(value * 10 ** yDigits) / 10 ** yDigits))
+  const maxLabelChars = scale.ticks.reduce((hi, v) => Math.max(hi, `${yLabel(v)}${unit}`.length), 0)
+  const left = leftProp ?? Math.max(30, Math.min(68, Math.ceil(maxLabelChars * CHAR) + 12))
+  const plotW = Math.max(1, w - left - RIGHT)
 
   // ★x / y 走 useCallback（2026-11-09）：下面的路径缓存以它们的**身份**为依赖，普通箭头函数
   //   每帧都是新身份，缓存就永远不会命中。依赖只列真正参与计算的原始值。
@@ -325,16 +336,6 @@ export function TimeChart({
     return () => el.removeEventListener("wheel", onWheel)
   }, [wheelZoom, domain])
 
-  // 默认的 Y 值格式：小数位**跟着刻度步长走**。步长落在 0.25 那一档时，一位小数会把 0.25 印成
-  // 「0.3」—— 网格线画在真值上、标签却对不上（护栏里那枚 33px 假红就是这么来的）。
-  const yDigits = (() => {
-    const t = scale.ticks
-    if (t.length < 2) return 1
-    const step = Math.abs(t[1] - t[0])
-    for (let d = 0; d <= 3; d++) if (Math.abs(Math.round(step * 10 ** d) / 10 ** d - step) < step * 1e-9) return d
-    return 3
-  })()
-  const yLabel = yFormat ?? ((value: number) => String(Math.round(value * 10 ** yDigits) / 10 ** yDigits))
   // 读屏用户拿不到悬停（2026-10-20 审出）：把可见量程的最低/最高挂到 `aria-description`，
   // 名字仍是稳定的「内存使用量走势」——名字一变，按名字找图的护栏与外部脚本都会静默失配。
   const spokenSummary = (() => {
@@ -619,31 +620,28 @@ export function TimeChart({
           className="overflow-visible"
         >
           {spokenSummary && <desc id={`${cid}-desc`}>{spokenSummary}</desc>}
-          {/* 网格：只画横线（原来 `vertical={false}`），虚线、用边框色。 */}
-          {scale.ticks.map((v) => (
+          {/* 网格：只画横线（原来 `vertical={false}`），底线实一点，其余淡虚线。 */}
+          {scale.ticks.map((v, idx) => (
             <line
               key={`g${v}`}
               x1={left}
               x2={left + plotW}
               y1={y(v)}
               y2={y(v)}
-              className="stroke-border"
-              strokeDasharray="3 3"
+              className={idx === 0 ? "stroke-border" : "stroke-border/60"}
+              strokeDasharray={idx === 0 ? undefined : "3 3"}
               strokeWidth={1}
               shapeRendering="crispEdges"
             />
           ))}
-          {/* Y 轴刻度。★标签纵向**夹进绘图区**：`dominantBaseline="middle"` 之后，顶/底那两枚
-              仍各有半截压在框线外（顶那枚能冒到 svg 外面、看着像跑出白卡）——2026-10-15 站长
-              截图里冒出去的就是它。夹的余量取半行高（FONT/2 再放宽一点），四舍五入到整数免得
-              出现半点坐标。 */}
+          {/* Y 轴刻度：TOP=8 留出半行高，每枚刻度与对应虚线严格居中对齐。 */}
           {scale.ticks.map((v) => (
             <text
               key={`y${v}`}
               x={left - 6}
-              y={Math.min(Math.max(y(v), TOP + 8), TOP + plotH - 8)}
+              y={y(v)}
               textAnchor="end"
-              dominantBaseline="middle"
+              dominantBaseline="central"
               fontSize={FONT}
               fill="currentColor"
             >
@@ -663,6 +661,14 @@ export function TimeChart({
             <clipPath id={cid}>
               <rect x={left} y={TOP} width={plotW} height={plotH} />
             </clipPath>
+            {series.map((s, i) =>
+              s.area ? (
+                <linearGradient key={`grad-${s.key}`} id={`${cid}-g${i}`} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor={s.color} stopOpacity={0.22} />
+                  <stop offset="100%" stopColor={s.color} stopOpacity={0.01} />
+                </linearGradient>
+              ) : null,
+            )}
           </defs>
           <g clipPath={`url(#${cid})`}>
             {/* 全丢的桶：一整列淡红竖条（Smokeping 那种），垫在最底下，不挡线与烟。 */}
@@ -676,9 +682,11 @@ export function TimeChart({
                 ? (geometry.paths.get(s.key)?.bands ?? []).map((d, i) => <path key={`b${s.key}${i}`} d={d} fill={s.color} fillOpacity={0.16} stroke="none" />)
                 : null,
             )}
-            {series.map((s) =>
+            {series.map((s, i) =>
               s.area ? (
-                (geometry.paths.get(s.key)?.areas ?? []).map((d, i) => <path key={`a${s.key}${i}`} d={d} fill={s.color} fillOpacity={0.15} stroke="none" />)
+                (geometry.paths.get(s.key)?.areas ?? []).map((d, j) => (
+                  <path key={`a${s.key}${j}`} d={d} fill={`url(#${cid}-g${i})`} stroke="none" />
+                ))
               ) : null,
             )}
             {/* 线：band 那一列没有线（它的值是 [低, 高]，画成一块区间），别给它生成空路径。 */}
@@ -720,9 +728,30 @@ export function TimeChart({
               <title>{tr("超出图表上沿", "Above the chart's top")}</title>
             </path>
           ))}
-          {/* 悬停竖线（原来 `CURSOR` 那枚）。 */}
+          {/* 悬停竖线与曲线交点圆点。 */}
           {hovered && (
-            <line x1={x(hovered.ts)} x2={x(hovered.ts)} y1={TOP} y2={TOP + plotH} className="stroke-border" strokeWidth={1} />
+            <>
+              <line x1={x(hovered.ts)} x2={x(hovered.ts)} y1={TOP} y2={TOP + plotH} className="stroke-border" strokeWidth={1} />
+              <g clipPath={`url(#${cid})`}>
+                {series.filter((s) => !s.band).map((s) => {
+                  const v = num(hovered[s.key])
+                  if (v === null) return null
+                  const dotColor = s.lossKey ? lossColor(num(hovered[s.lossKey]) ?? 0) : s.color
+                  return (
+                    <circle
+                      key={`dot-${s.key}`}
+                      cx={x(hovered.ts)}
+                      cy={y(v)}
+                      r={3.5}
+                      fill={dotColor}
+                      stroke="var(--card)"
+                      strokeWidth={1.5}
+                      pointerEvents="none"
+                    />
+                  )
+                })}
+              </g>
+            </>
           )}
           {/* 命中层：整块绘图区接指针，按 x 找最近的那个点；`wheelZoom` 那档还能拖着线上下平移。
               光标用**默认箭头**：自绘的竖箭头（2026-10-15 试过一版）与系统那只手都被否掉了，

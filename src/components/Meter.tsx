@@ -5,7 +5,7 @@ import type { ReactNode } from "react"
  * 原来卡片上的条永远是绿的 —— 硬盘用到 87% 和 7% 看着一样，只有详情页会变色。
  */
 export function usageColor(pct: number): string {
-  return pct >= 90 ? "var(--destructive)" : pct >= 75 ? "oklch(0.75 0.16 75)" : "var(--ok)"
+  return pct >= 90 ? "var(--destructive)" : pct >= 75 ? "var(--warn)" : "var(--ok)"
 }
 
 type Props = {

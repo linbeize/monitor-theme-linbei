@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { memo, useState } from "react"
 import { ArrowDown, ArrowUp, ArrowUpDown, Lock } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
@@ -161,7 +161,7 @@ function noteText(node: Node): { price: string; left: string; days: number | nul
 function expiryTone(days: number | null): string {
   if (days === null) return ""
   if (days <= URGENT_DAYS) return "font-medium text-destructive"
-  if (days <= EXPIRING_DAYS) return "font-medium text-[oklch(0.62_0.16_60)]"
+  if (days <= EXPIRING_DAYS) return "font-medium text-warn-ink"
   return ""
 }
 
@@ -242,10 +242,13 @@ export function RemarkChips({ chips }: { chips: RemarkChip[] }) {
 
 // Traffic uses the plan's own counting rule, so the bar matches the quota the
 // node is billed against.
-function trafficFoot(node: Node) {
-  return node.traffic_limit > 0
-    ? pair(monthUsage(node), node.traffic_limit)
-    : `${bytes(monthUsage(node))} / ${FOREVER}`
+function trafficFoot(node: Node): [string, string] {
+  const used = monthUsage(node)
+  if (node.traffic_limit > 0) {
+    const [u, l] = pair(used, node.traffic_limit).split(" / ")
+    return [u, l]
+  }
+  return [bytes(used), FOREVER]
 }
 
 /**
@@ -262,9 +265,9 @@ function trafficFoot(node: Node) {
  *
  * 不含延迟那一块——那在整页详情里看（点卡片进去）。
  */
-export function NodeCard({ node, onOpen, onWarm }: {
+export const NodeCard = memo(function NodeCard({ node, onOpen, onWarm }: {
   node: Node
-  onOpen: () => void
+  onOpen: (id: number) => void
   /** 指针或键盘刚落到这张卡片上：先把手头这块 chunk（详情页的图表）取回来。 */
   onWarm?: () => void
 }) {
@@ -281,8 +284,8 @@ export function NodeCard({ node, onOpen, onWarm }: {
   // 公有那几枚，所以同一个位置他们看到的就是公有。卡片这一侧只取前 CARD_CHIPS 枚。
   const chips = remarkChips(node).slice(0, CARD_CHIPS)
   const note = noteText(node)
-  // 「已用 / 额度」的整串（分色渲染用：前半深、后半灰）。
-  const traffic = trafficFoot(node)
+  // 「已用 / 额度」的两截（分色渲染用：前半深、后半灰）。
+  const [trafficUsed, trafficLimit] = trafficFoot(node)
   // 计费方式的说明文字：那枚图标只有形状，`title` 只在鼠标悬停时出现 —— 键盘与读屏都拿不到
   // 语义，所以下面那个 span 补 `role="img" aria-label`（2026-11-09 补）。
   const modeLabel = Object.hasOwn(TRAFFIC_MODE_LABEL, node.traffic_mode)
@@ -315,7 +318,8 @@ export function NodeCard({ node, onOpen, onWarm }: {
       //   左键点击 —— 点击范围不变，读数、title、选区都还在。
       onClick={(e) => {
         if (e.target instanceof Element && e.target.closest("a")) return
-        onOpen()
+        if (window.getSelection()?.toString()) return
+        onOpen(node.id)
       }}
       className="min-w-0 cursor-pointer gap-0 px-4 py-3 transition-colors hover:border-foreground/25"
     >
@@ -342,7 +346,7 @@ export function NodeCard({ node, onOpen, onWarm }: {
               // 修饰键 / 中键交还给浏览器（新标签页能直接打开 /node/:id）。
               if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
               e.preventDefault()
-              onOpen()
+              onOpen(node.id)
             }}
           >
             <span className="block truncate">{node.name}</span>
@@ -445,10 +449,8 @@ export function NodeCard({ node, onOpen, onWarm }: {
                 <TrafficModeIcon mode={node.traffic_mode} />
               </span>
               <span className="tnum">
-                {traffic.split(" / ")[0]}
-                {traffic.includes(" / ") && (
-                  <span className="text-[11px] font-normal text-muted-foreground">{" / "}{traffic.split(" / ").slice(1).join(" / ")}</span>
-                )}
+                {trafficUsed}
+                <span className="text-[11px] font-normal text-muted-foreground">{" / "}{trafficLimit}</span>
               </span>
             </span>
           </div>
@@ -488,4 +490,4 @@ export function NodeCard({ node, onOpen, onWarm }: {
       )}
     </Card>
   )
-}
+})

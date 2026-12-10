@@ -4,12 +4,13 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { LOSS_SCALE, lossColor, TimeChart, type ChartSeries } from "@/components/Chart"
 import { PingTooltip } from "@/components/ChartTooltip"
 import { LatencyHeatmap } from "@/components/LatencyHeatmap"
-import { Activity, ArrowDownUp, Clock, Cpu, Gauge, HardDrive, MemoryStick, Network, Server } from "lucide-react"
+import { Activity, ArrowDownUp, ArrowLeft, Clock, Cpu, Gauge, HardDrive, MemoryStick, Network, Server } from "lucide-react"
 
 import { Billing, Item } from "@/components/Billing"
 import { usageColor } from "@/components/Meter"
 import { robustMax, windowStats, windowTotal } from "@/lib/robust"
 
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Country, deployed, offlineSeconds } from "@/components/NodeCard"
@@ -121,13 +122,14 @@ const TABS = [
  * `fill`：图那一层改成「吃掉卡里剩下的高度」（网络延迟那一块：整卡被钉在一屏以内，图 `flex-1`），
  * 默认那档仍是写死的 `h-40`（Recharts 的 ResponsiveContainer 需要一个有尺寸的父亲，别让它自己去猜）。
  */
-function Panel({ title, children, fill = false, fit = false, extra }: {
+function Panel({ title, children, fill = false, fit = false, extra, legend }: {
   title: string
   children: React.ReactNode
   fill?: boolean
   /** 1.18.0：资源图那六张 —— lg 起跟着格子的高度伸缩（整页一屏放下），更窄时仍是固定 h-40。 */
   fit?: boolean
   extra?: string
+  legend?: ChartSeries[]
 }) {
   return (
     <section
@@ -139,9 +141,25 @@ function Panel({ title, children, fill = false, fit = false, extra }: {
         (fit ? " lg:flex lg:h-full lg:min-h-0 lg:flex-col" : "")
       }
     >
-      {/* 标题左、这段时间的统计右（1.16 的样式）。 */}
-      <div className="mb-2 flex shrink-0 items-baseline justify-between gap-3">
-        <h3 className="shrink-0 whitespace-nowrap text-xs font-medium text-muted-foreground">{title}</h3>
+      {/* 标题与图例在左、这段时间的统计在右；窄卡放不下时自动换行，避免相互遮挡。 */}
+      <div className="mb-2 flex shrink-0 flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+        <div className="flex min-w-0 items-center gap-2">
+          <h3 className="shrink-0 whitespace-nowrap text-xs font-medium text-muted-foreground">{title}</h3>
+          {legend && (
+            <span className="flex shrink-0 items-center gap-2 text-[11px] text-muted-foreground/90">
+              {legend.map((s) => (
+                <span key={s.key} className="inline-flex items-center gap-1 whitespace-nowrap">
+                  {s.dash ? (
+                    <span className="inline-block h-0 w-2.5 border-t-2 border-dashed" style={{ borderColor: s.color }} aria-hidden />
+                  ) : (
+                    <span className="inline-block size-1.5 rounded-full" style={{ background: s.color }} aria-hidden />
+                  )}
+                  {s.name}
+                </span>
+              ))}
+            </span>
+          )}
+        </div>
         {extra && <span className="tnum min-w-0 truncate text-[11px] text-muted-foreground/80" title={extra}>{extra}</span>}
       </div>
       <div className={fill ? "min-h-0 w-full flex-1 text-muted-foreground" : fit ? "h-40 w-full text-muted-foreground lg:h-auto lg:min-h-0 lg:flex-1" : "h-40 w-full text-muted-foreground"}>
@@ -255,7 +273,7 @@ function Metric({ icon: Icon, label, value, pct, sub, title }: {
           <div className="h-full rounded-full transition-[width] duration-500" style={{ width: `${Math.min(100, Math.max(0, pct))}%`, background: usageColor(pct) }} />
         </div>
       )}
-      {sub && <div className="tnum mt-1 text-[11px] leading-4 text-muted-foreground [&>span]:truncate">{sub}</div>}
+      {sub && <div className="tnum mt-1 truncate text-[11px] leading-4 text-muted-foreground [&>span]:truncate">{sub}</div>}
     </div>
   )
 }
@@ -273,6 +291,7 @@ function LiveFacts({ node, memTotal, diskTotal, swapTotal }: {
   const diskPct = diskTotal > 0 ? percent(m.disk_used, diskTotal) : 0
   const swapPct = swapTotal ? percent(m.swap_used ?? 0, swapTotal) : 0
   const cores = node.cpu_cores > 0 ? tr(`${node.cpu_cores} 核`, `${node.cpu_cores} cores`) : ""
+  const cpuSub = [cores, cpuName(node.cpu_name || "")].filter(Boolean).join(" · ")
   return (
     <div className="grid grid-cols-2 gap-x-6 gap-y-3.5 sm:grid-cols-3 lg:grid-cols-6">
       <Metric
@@ -289,7 +308,7 @@ function LiveFacts({ node, memTotal, diskTotal, swapTotal }: {
           sub={typeof m.procs === "number" && m.procs > 0 ? tr(`${m.procs} 进程`, `${m.procs} processes`) : undefined}
         />
       )}
-      <Metric icon={Cpu} label="CPU" value={`${m.cpu.toFixed(1)}%`} pct={m.cpu} sub={cores || undefined} title={cpuLine(node)} />
+      <Metric icon={Cpu} label="CPU" value={`${m.cpu.toFixed(1)}%`} pct={m.cpu} sub={cpuSub || undefined} title={cpuLine(node)} />
       {memTotal > 0 && (
         <Metric
           icon={MemoryStick}
@@ -346,10 +365,12 @@ function StaticFacts({ node }: { node: Node }) {
   )
 }
 
-export function NodeDetail({ node, historyDays }: {
+export function NodeDetail({ node, historyDays, onBack }: {
   node: Node
   /** hub 的历史保留天数（`/api/me` 的 `history_days`）；老 hub 不给，按 7 天算（见 @/lib/ranges）。 */
   historyDays?: number
+  /** 返回列表页。 */
+  onBack?: () => void
 }) {
   // 语言（1.14.0）：资源图那几组 series 的名字跟着它重建。
   const lang = useLang()
@@ -397,18 +418,29 @@ export function NodeDetail({ node, historyDays }: {
   const [chartTop, setChartTop] = useState(0)
   // 延迟图那块容器：量它的文档偏移，换算成一屏剩给图表的高度（见下面 `.h-full min-h-72` 那层）。
   const chartBox = useRef<HTMLDivElement | null>(null)
-  // 故意不写依赖数组：每次提交都要重量（上面那排信息格会随实时读数多出/少掉几格，位置跟着变）。
-  // setChartTop 走函数式更新，值没变时 React 直接 bail out，不会形成更新链（这个盒子自己的 top
-  // 不依赖它自己的高度），所以这里不需要「稳定依赖」。
-  // oxlint-disable-next-line react-hooks/exhaustive-deps
+  const hasMetrics = Boolean(node.metrics)
+  const hasData = data !== null
+  // 只在概览区增减、数据就绪、页签/语言切换、或窗口尺寸变化时重算图表顶部偏移，避免每 2 秒实时帧触发同步回流。
   useLayoutEffect(() => {
-    const el = chartBox.current
-    if (!el) return
-    // `+ scrollY`：getBoundingClientRect 是视口坐标，这里要的是文档坐标，否则页面一滚动、
-    // 实时读数每两秒一帧，高度就会跟着滚动距离重算。函数式更新让「值没变」直接 bail out。
-    const top = Math.round(el.getBoundingClientRect().top + scrollY)
-    setChartTop((prev) => (prev === top ? prev : top))
-  })
+    const measure = () => {
+      const el = chartBox.current
+      if (!el) return
+      // `+ scrollY`：getBoundingClientRect 是视口坐标，这里要的是文档坐标，否则页面一滚动、
+      // 高度就会跟着滚动距离重算。函数式更新让「值没变」直接 bail out。
+      const top = Math.round(el.getBoundingClientRect().top + scrollY)
+      setChartTop((prev) => (prev === top ? prev : top))
+    }
+    measure()
+    addEventListener("resize", measure)
+    const ro = typeof ResizeObserver === "function" && chartBox.current?.parentElement
+      ? new ResizeObserver(measure)
+      : null
+    if (ro && chartBox.current?.parentElement) ro.observe(chartBox.current.parentElement)
+    return () => {
+      removeEventListener("resize", measure)
+      ro?.disconnect()
+    }
+  }, [hasMetrics, tab, lang, hasData])
   // ★「重试」（2026-10-18）：失败后点一下就是一次真重发 —— 计数进 effect 依赖。换页签也能
   //   重发，但那是碰巧；而 503 是 hub 并发上限的**预期**失败（见下面 fetch 的注释），得有一枚
   //   明说的按钮。
@@ -678,8 +710,22 @@ export function NodeDetail({ node, historyDays }: {
           原来那排实时读数格撤掉了：当前值挪到下面每张图卡的右上角，「实时」那一档画的就是它们的走势。 */}
       <div className="space-y-3">
         <div className="flex min-w-0 items-center gap-2">
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              title={tr("返回列表", "Back to list")}
+              aria-label={tr("返回列表", "Back to list")}
+              className="tap tap-8 -ml-1 inline-flex shrink-0 items-center justify-center rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <ArrowLeft className="size-4" aria-hidden />
+            </button>
+          )}
           <Country node={node} />
           <h2 className="truncate text-lg font-semibold tracking-tight">{node.name}</h2>
+          {deployed(node) && !node.online && (
+            <Badge className="shrink-0 bg-down/12 font-normal text-down">{tr("已离线", "Offline")}</Badge>
+          )}
         </div>
         {/* 1.18.3：概览放进一张卡片，上排实时读数（图标 + 大号数字 + 小进度条），下排基本信息，
             中间一条细线；离线没有读数时上排与那条线都不画。 */}
@@ -774,7 +820,14 @@ export function NodeDetail({ node, historyDays }: {
                 resolves at layout instead of coming back 0. */}
             <div className="min-h-0 w-full flex-1 text-muted-foreground">
               {shownProbes.length === 0 ? (
-                <p className="py-8 text-center text-sm">{tr("没有选中任何探测", "No probe selected")}</p>
+                <div className="flex flex-col items-center gap-2 py-8 text-center text-sm">
+                  <p>{tr("没有选中任何探测", "No probe selected")}</p>
+                  {hiddenProbes.length > 0 && (
+                    <Button variant="outline" size="sm" onClick={() => setHiddenProbes([])}>
+                      {tr("显示全部线路", "Show all probes")}
+                    </Button>
+                  )}
+                </div>
               ) : (
                 <TimeChart
                   wheelZoom
@@ -807,9 +860,18 @@ export function NodeDetail({ node, historyDays }: {
               <table className="w-full min-w-0 text-xs tabular-nums">
                 <thead className="text-muted-foreground">
                   <tr className="[&>th]:px-1.5 [&>th]:pb-1 [&>th]:text-right [&>th]:font-normal">
-                    <th className="!text-left">
+                    <th className="sticky left-0 z-10 border-r border-border/50 bg-card !text-left">
                       {tr("线路", "Probe")} <span className="opacity-70">· ms</span>
                       {pingSeries.length > 1 && !smokeping && <span className="ml-1.5 hidden opacity-70 sm:inline">{tr("（双击单看）", "(double-click to isolate)")}</span>}
+                      {hiddenProbes.length > 0 && pingSeries.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => setHiddenProbes([])}
+                          className="ml-2 rounded border px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                        >
+                          {tr("显示全部", "Show all")}
+                        </button>
+                      )}
                     </th>
                     <th>{tr("当前", "Now")}</th>
                     <th>{tr("平均", "Avg")}</th>
@@ -835,24 +897,40 @@ export function NodeDetail({ node, historyDays }: {
                         onClick={toggle}
                         onDoubleClick={() => { setHiddenProbes(pingSeries.filter((p) => p.id !== s.id).map((p) => p.id)); setRevealed([s.id]) }}
                         title={tr("单击显示/隐藏，双击只看这一条", "Click to show/hide, double-click to isolate")}
-                        className={`cursor-pointer select-none border-t transition-opacity hover:bg-muted/50 [&>td]:px-1.5 [&>td]:py-1 [&>td]:text-right ${
+                        className={`group cursor-pointer select-none border-t transition-opacity hover:bg-muted/50 [&>td]:px-1.5 [&>td]:py-1 [&>td]:text-right ${
                           shown ? "" : "opacity-40"
                         }`}
                       >
-                        <td className="!text-left">
-                          {/* 键盘可达：行本身不可聚焦，焦点落在这枚按钮上；回车/空格触发的 click
-                              冒泡给行去切换，按钮自己不再处理（否则一按切两次）。 */}
-                          <button
-                            type="button"
-                            aria-pressed={shown}
-                            className="inline-flex items-center gap-1.5 whitespace-nowrap"
-                          >
-                            {/* 色块与线同色同线型。 */}
-                            <svg width="14" height="6" className="shrink-0" aria-hidden>
-                              <line x1="0" y1="3" x2="14" y2="3" stroke={style(s.id).stroke} strokeDasharray={style(s.id).dash} strokeWidth="2" />
-                            </svg>
-                            {s.name}
-                          </button>
+                        <td className="sticky left-0 z-10 border-r border-border/50 bg-card !text-left">
+                          <div className="flex items-center gap-1.5">
+                            {/* 键盘可达：行本身不可聚焦，焦点落在这枚按钮上；回车/空格触发的 click
+                                冒泡给行去切换，按钮自己不再处理（否则一按切两次）。 */}
+                            <button
+                              type="button"
+                              aria-pressed={shown}
+                              className="inline-flex items-center gap-1.5 whitespace-nowrap"
+                            >
+                              {/* 色块与线同色同线型。 */}
+                              <svg width="14" height="6" className="shrink-0" aria-hidden>
+                                <line x1="0" y1="3" x2="14" y2="3" stroke={style(s.id).stroke} strokeDasharray={style(s.id).dash} strokeWidth="2" />
+                              </svg>
+                              {s.name}
+                            </button>
+                            {pingSeries.length > 1 && !smokeping && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  setHiddenProbes(pingSeries.filter((p) => p.id !== s.id).map((p) => p.id))
+                                  setRevealed([s.id])
+                                }}
+                                title={tr("只看这一条（Smokeping 模式）", "Isolate this probe")}
+                                className="rounded border px-1 py-0 text-[10px] leading-4 text-muted-foreground opacity-70 transition-opacity hover:bg-muted hover:text-foreground hover:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
+                              >
+                                {tr("单看", "Solo")}
+                              </button>
+                            )}
+                          </div>
                         </td>
                         <td className="font-medium text-foreground">{ms(st?.now ?? null)}</td>
                         <td>{ms(st?.avg ?? null)}</td>
@@ -906,9 +984,9 @@ export function NodeDetail({ node, historyDays }: {
         <div
           ref={chartBox}
           style={chartTop ? ({ "--fit-h": `calc(100svh - ${Math.round(chartTop)}px - 3.75rem)` } as React.CSSProperties) : undefined}
-          className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:h-[var(--fit-h)] lg:min-h-[20rem] lg:grid-cols-3 lg:grid-rows-2"
+          className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:h-[var(--fit-h)] lg:min-h-[26rem] lg:grid-cols-3 lg:grid-rows-2"
         >
-          <Panel fit title={tr("网络速率", "Network speed")} extra={stats.rate}>
+          <Panel fit title={tr("网络速率", "Network speed")} legend={S.rate} extra={stats.rate}>
             <TimeChart
               rows={metricRows}
               series={S.rate}
@@ -921,7 +999,7 @@ export function NodeDetail({ node, historyDays }: {
             />
           </Panel>
 
-          <Panel fit title={tr("TCP / UDP 连接", "TCP / UDP connections")} extra={stats.conn}>
+          <Panel fit title={tr("TCP / UDP 连接", "TCP / UDP connections")} legend={S.conn} extra={stats.conn}>
             <TimeChart
               rows={metricRows}
               series={S.conn}
@@ -956,6 +1034,7 @@ export function NodeDetail({ node, historyDays }: {
           <Panel
             fit
             title={memTotal > 0 ? `${tr("内存", "Memory")} · ${bytes(memTotal)}` : tr("内存", "Memory")}
+            legend={hasSwap ? memSeries : undefined}
             extra={stats.mem}
           >
             {memTotal > 0 ? (

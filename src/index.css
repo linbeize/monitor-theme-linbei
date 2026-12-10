@@ -75,6 +75,8 @@
        压到 0.54 才过（视觉上仍是同一支 emerald，只是深了一档）。 */
   --ok: oklch(0.723 0.192 150);
   --ok-ink: oklch(0.54 0.14 163);
+  --warn: oklch(0.75 0.16 75);
+  --warn-ink: oklch(0.62 0.16 60);
   /* 离线那一枚状态点与徽章用的红（2026-10-15 卡片改版时加的第三枚语义色）：
      ★徽章是「红字压在 12% 红底上」，所以这支红要按**它自己那层底**校验 —— 原来那档 0.58 在白卡上
      有 4.73:1、看着达标，压到那层底上只剩 3.98:1（12px 小字 AA 要 4.5）。压到 0.54 之后
@@ -142,6 +144,8 @@
   --chart-9: oklch(0.72 0.16 335);
   --ok: oklch(0.72 0.17 150);
   --ok-ink: oklch(0.78 0.13 160);
+  --warn: oklch(0.76 0.15 75);
+  --warn-ink: oklch(0.78 0.14 70);
   /* 与亮色同一份色相，只抬亮度。 */
   --down: oklch(0.7 0.17 25);
 }
@@ -183,6 +187,8 @@
   --color-chart-9: var(--chart-9);
   --color-ok: var(--ok);
   --color-ok-ink: var(--ok-ink);
+  --color-warn: var(--warn);
+  --color-warn-ink: var(--warn-ink);
   --color-down: var(--down);
 }
 
@@ -209,7 +215,7 @@
      量法见 tools/probe_grid_band.mjs。 */
 .card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(336px, 100%), 336px));
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
   justify-content: center;
   align-items: start;
   gap: 0.75rem;

@@ -29,7 +29,7 @@ export function Billing({ node }: { node: Node }) {
   const used = monthUsage(node)
   const resetDay = node.traffic_reset_day > 0 ? node.traffic_reset_day : 0
 
-  const tone = days === null ? "" : days <= URGENT_DAYS ? "text-destructive font-medium" : days <= EXPIRING_DAYS ? "font-medium text-[oklch(0.62_0.16_60)]" : ""
+  const tone = days === null ? "" : days <= URGENT_DAYS ? "text-destructive font-medium" : days <= EXPIRING_DAYS ? "font-medium text-warn-ink" : ""
   const items: React.ReactNode[] = []
   // 1.18.1：收成三项，次要的放进悬停提示（重置日、计费方式、剩余价值的原币种）。
   if (limit || used > 0) {
