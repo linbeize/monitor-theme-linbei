@@ -277,3 +277,67 @@
   }
 }
 
+/* ==========================================================================
+   北境天际 · 二次元轻风景壁纸（亮色晨光云海 / 暗色翠绿极光）
+   - 保留 body 原有 bg-background，确保 App.tsx 读取 body 背景色同步 theme-color 正常。
+   - 固定伪元素绘制在 #root 下方，零重绘开销，打印时自动隐藏。
+   ========================================================================== */
+#root {
+  position: relative;
+  z-index: 1;
+}
+
+body::before,
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+
+body::before {
+  background: url("/bg-light.webp") center bottom / cover no-repeat;
+}
+
+body::after {
+  background: linear-gradient(
+    180deg,
+    oklch(0.985 0.001 106 / 0.16) 0%,
+    oklch(0.985 0.001 106 / 0.04) 60%,
+    oklch(0.985 0.001 106 / 0.14) 100%
+  );
+}
+
+.dark body::before {
+  background: url("/bg-dark.webp") center bottom / cover no-repeat;
+}
+
+.dark body::after {
+  background: linear-gradient(
+    180deg,
+    oklch(0.155 0.004 85 / 0.22) 0%,
+    oklch(0.155 0.004 85 / 0.08) 60%,
+    oklch(0.155 0.004 85 / 0.24) 100%
+  );
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .bg-card {
+    background-color: oklch(1 0 0 / 0.78);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+  }
+  .dark .bg-card {
+    background-color: oklch(0.22 0.004 85 / 0.76);
+  }
+}
+
+@media print {
+  body::before,
+  body::after {
+    display: none;
+  }
+}
+
+
