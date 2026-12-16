@@ -136,7 +136,7 @@ export function ComparePage({ nodes, onOpen, onBack }: {
               aria-pressed={hours === h}
               onClick={() => setHours(h)}
               className={`rounded-full px-2.5 py-0.5 text-xs transition-colors ${
-                hours === h ? "border bg-card font-medium text-foreground" : "text-muted-foreground hover:text-foreground"
+                hours === h ? "bg-card font-medium text-foreground shadow-sm ring-1 ring-border" : "text-muted-foreground hover:text-foreground"
               }`}
             >
               {rangeLabel(h)}
@@ -191,9 +191,9 @@ export function ComparePage({ nodes, onOpen, onBack }: {
                   if (window.getSelection()?.toString()) return
                   onOpen(node.id)
                 }}
-                className="cursor-pointer border-t transition-colors hover:bg-muted/40 [&>td]:px-3 [&>td]:py-2"
+                className="group cursor-pointer border-t transition-colors hover:bg-card-hover [&>td]:px-3 [&>td]:py-2"
               >
-                <td className="sticky left-0 z-10 border-r border-border/50 bg-card">
+                <td className="sticky left-0 z-10 border-r border-border/50 bg-card transition-colors group-hover:bg-card-hover">
                   <a
                     href={`/node/${node.id}?tab=latency`}
                     onClick={(e) => {

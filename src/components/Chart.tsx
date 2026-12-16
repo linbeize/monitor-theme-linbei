@@ -49,13 +49,13 @@ export type ChartSeries = {
  * 换成百分比档。亮度压了一档，白卡上才看得清（原版那支 #26ff00 荧光绿在白底上几乎隐形）。
  */
 export const LOSS_SCALE: { max: number; color: string; label: () => string }[] = [
-  { max: 0, color: "#16a34a", label: () => "0" },
-  { max: 5, color: "#0ea5e9", label: () => "≤5%" },
-  { max: 10, color: "#2563eb", label: () => "≤10%" },
-  { max: 20, color: "#6d28d9", label: () => "≤20%" },
-  { max: 50, color: "#a21caf", label: () => "≤50%" },
-  { max: 99.999, color: "#db2777", label: () => "<100%" },
-  { max: Infinity, color: "#dc2626", label: () => tr("全丢", "100%") },
+  { max: 0, color: "var(--loss-0)", label: () => "0" },
+  { max: 5, color: "var(--loss-1)", label: () => "≤5%" },
+  { max: 10, color: "var(--loss-2)", label: () => "≤10%" },
+  { max: 20, color: "var(--loss-3)", label: () => "≤20%" },
+  { max: 50, color: "var(--loss-4)", label: () => "≤50%" },
+  { max: 99.999, color: "var(--loss-5)", label: () => "<100%" },
+  { max: Infinity, color: "var(--loss-6)", label: () => tr("全丢", "100%") },
 ]
 export const lossColor = (loss: number) => (LOSS_SCALE.find((b) => loss <= b.max) ?? LOSS_SCALE[LOSS_SCALE.length - 1]).color
 

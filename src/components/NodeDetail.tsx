@@ -897,11 +897,11 @@ export function NodeDetail({ node, historyDays, onBack }: {
                         onClick={toggle}
                         onDoubleClick={() => { setHiddenProbes(pingSeries.filter((p) => p.id !== s.id).map((p) => p.id)); setRevealed([s.id]) }}
                         title={tr("单击显示/隐藏，双击只看这一条", "Click to show/hide, double-click to isolate")}
-                        className={`group cursor-pointer select-none border-t transition-opacity hover:bg-muted/50 [&>td]:px-1.5 [&>td]:py-1 [&>td]:text-right ${
+                        className={`group cursor-pointer select-none border-t transition-opacity hover:bg-card-hover [&>td]:px-1.5 [&>td]:py-1 [&>td]:text-right ${
                           shown ? "" : "opacity-40"
                         }`}
                       >
-                        <td className="sticky left-0 z-10 border-r border-border/50 bg-card !text-left">
+                        <td className="sticky left-0 z-10 border-r border-border/50 bg-card !text-left transition-colors group-hover:bg-card-hover">
                           <div className="flex items-center gap-1.5">
                             {/* 键盘可达：行本身不可聚焦，焦点落在这枚按钮上；回车/空格触发的 click
                                 冒泡给行去切换，按钮自己不再处理（否则一按切两次）。 */}

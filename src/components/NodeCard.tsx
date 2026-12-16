@@ -321,7 +321,7 @@ export const NodeCard = memo(function NodeCard({ node, onOpen, onWarm }: {
         if (window.getSelection()?.toString()) return
         onOpen(node.id)
       }}
-      className="min-w-0 cursor-pointer gap-0 px-4 py-3 transition-colors hover:border-foreground/25"
+      className={"min-w-0 cursor-pointer gap-0 px-4 py-3 transition-[border-color,box-shadow,opacity] duration-200 hover:border-foreground/25 hover:shadow-xl hover:shadow-border/70 dark:hover:border-foreground/30 dark:hover:shadow-none" + (deployed(node) && !node.online ? " opacity-80 hover:opacity-100" : "")}
     >
       {/* ① 身份行：旗子 + 名字（+ 离线徽章）。**没有状态点**。
           ★那枚 8px 的绿 / 红点 2026-10-15 按站长的要求去掉了（「卡片上的国旗旁边的小圆点去掉」）：

@@ -1,5 +1,5 @@
-import { useMemo } from "react"
-import { Activity, Search, X } from "lucide-react"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { Activity, Check, ChevronDown, Search, X } from "lucide-react"
 
 import type { Node } from "@/lib/api"
 import { convert, monthlyCost } from "@/lib/cost"
@@ -16,10 +16,12 @@ import { plural, t as tr } from "@/lib/i18n"
  *   ② 筛选栏：搜索框、状态、排序，下面一行地区（国旗 + 台数，点一下只看这个地区，再点取消）。
  * 筛选只是「看哪几张卡」，不改卡片本身；状态由 App 持有并同步进地址栏（见 @/lib/overview）。
  */
-export function Overview({ nodes, filter, onChange, shown, onCompare }: {
+export function Overview({ nodes, filter, onChange, onResort, shown, onCompare }: {
   nodes: Node[]
   filter: ListFilter
   onChange: (next: ListFilter) => void
+  /** 点当前已选的排序项时刷新一次排序快照。 */
+  onResort?: () => void
   /** 筛完还剩几台（与 nodes.length 不同时显示「N / 共 M 台」）。 */
   shown: number
   /** 进延迟对比页。 */
@@ -39,7 +41,7 @@ export function Overview({ nodes, filter, onChange, shown, onCompare }: {
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <label className="relative min-w-0 flex-1 basis-48">
+        <div className="relative min-w-0 flex-1 basis-48">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
           <input
             type="search"
@@ -47,49 +49,50 @@ export function Overview({ nodes, filter, onChange, shown, onCompare }: {
             onChange={(e) => set({ q: e.target.value })}
             placeholder={tr("搜索名字、地区、系统、备注", "Search name, region, OS, notes")}
             aria-label={tr("搜索节点", "Search nodes")}
-            className="h-8 w-full rounded-lg border bg-card pr-2 pl-8 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/40"
+            className="h-8 w-full rounded-xl border bg-card pr-7 pl-8 text-sm shadow-xs shadow-border/40 outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/40 dark:shadow-none [&::-webkit-search-cancel-button]:hidden"
           />
-        </label>
-        <div className="flex rounded-lg border bg-card p-0.5" role="group" aria-label={tr("按状态筛选", "Filter by status")}>
+          {filter.q && (
+            <button
+              type="button"
+              onClick={() => set({ q: "" })}
+              aria-label={tr("清空搜索", "Clear search")}
+              className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-0.5 text-muted-foreground transition-colors hover:text-foreground"
+            >
+              <X className="size-3.5" aria-hidden />
+            </button>
+          )}
+        </div>
+        <div className="flex rounded-xl border bg-muted/60 p-0.5" role="group" aria-label={tr("按状态筛选", "Filter by status")}>
           {STATUSES.map((st) => (
             <button
               key={st.key}
               type="button"
               aria-pressed={filter.st === st.key}
               onClick={() => set({ st: st.key })}
-              className={`rounded-md px-2.5 py-1 text-xs transition-colors ${
-                filter.st === st.key ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground"
+              className={`rounded-lg px-2.5 py-1 text-xs transition-colors ${
+                filter.st === st.key ? "bg-card font-medium text-foreground shadow-sm ring-1 ring-border/70" : "text-muted-foreground hover:text-foreground"
               }`}
             >
               {st.label()}
               {/* 「即将到期」那颗带上台数（1.15.0：总览条那格换成了每月成本，到期数挪到这里）。 */}
               {st.key === "expiring" && s.expiring > 0 && (
-                <span className={`ml-1 tabular-nums ${filter.st === st.key ? "" : "text-warn-ink"}`}>{s.expiring}</span>
+                <span className="ml-1 tabular-nums text-warn-ink">{s.expiring}</span>
               )}
             </button>
           ))}
         </div>
-        <select
-          value={filter.sort}
-          onChange={(e) => set({ sort: e.target.value as ListFilter["sort"] })}
-          aria-label={tr("排序", "Sort")}
-          className="h-8 rounded-lg border bg-card px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
-        >
-          {SORTS.map((o) => (
-            <option key={o.key} value={o.key}>{o.label()}</option>
-          ))}
-        </select>
+        <SortMenu value={filter.sort} onChange={(sort) => set({ sort })} onResort={onResort} />
         <button
           type="button"
           onClick={onCompare}
-          className="inline-flex h-8 items-center gap-1.5 rounded-lg border bg-card px-2.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
+          className="inline-flex h-8 items-center gap-1.5 rounded-xl border bg-card px-2.5 text-xs text-muted-foreground shadow-xs shadow-border/40 transition-colors hover:text-foreground dark:shadow-none"
         >
           <Activity className="size-3.5" aria-hidden />{tr("延迟对比", "Latency")}
         </button>
       </div>
 
       {s.countries.length > 1 && (
-        <div className="header-tools -mx-1 flex flex-nowrap items-center gap-1.5 overflow-x-auto px-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0" role="group" aria-label={tr("按地区筛选", "Filter by region")}>
+        <div className="header-tools -mx-1 flex flex-nowrap items-center gap-1.5 overflow-x-auto px-1 py-0.5 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:py-0" role="group" aria-label={tr("按地区筛选", "Filter by region")}>
           {s.countries.map(([cc, count]) => (
             <button
               key={cc}
@@ -97,8 +100,10 @@ export function Overview({ nodes, filter, onChange, shown, onCompare }: {
               aria-pressed={filter.cc === cc}
               onClick={() => set({ cc: filter.cc === cc ? "" : cc })}
               title={cc}
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs tabular-nums transition-colors ${
-                filter.cc === cc ? "border-foreground bg-foreground text-background" : "bg-card text-muted-foreground hover:text-foreground"
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs tabular-nums transition-colors ${
+                filter.cc === cc
+                  ? "border-border bg-card font-medium text-foreground shadow-sm ring-1 ring-foreground/20 dark:bg-secondary dark:ring-foreground/35"
+                  : "border-border/60 bg-card/60 text-muted-foreground hover:bg-card hover:text-foreground"
               }`}
             >
               <img src={`/flags/${cc}.svg`} alt="" width={16} height={12} loading="lazy"
@@ -161,6 +166,77 @@ function CostTile({ nodes }: { nodes: Node[] }) {
 /** 金额：百元以上取整、带千分位；以下留两位。 */
 const amount = (n: number) => (n >= 100 ? Math.round(n).toLocaleString("en-US") : n.toFixed(2))
 
+function SortMenu({ value, onChange, onResort }: {
+  value: ListFilter["sort"]
+  onChange: (next: ListFilter["sort"]) => void
+  onResort?: () => void
+}) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const onPointerDown = (e: PointerEvent) => {
+      if (ref.current && (!(e.target instanceof globalThis.Node) || !ref.current.contains(e.target))) setOpen(false)
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false)
+    }
+    document.addEventListener("pointerdown", onPointerDown)
+    document.addEventListener("keydown", onKeyDown)
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown)
+      document.removeEventListener("keydown", onKeyDown)
+    }
+  }, [open])
+
+  const label = (SORTS.find((o) => o.key === value) ?? SORTS[0]).label()
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={tr("排序", "Sort")}
+        onClick={() => setOpen((v) => !v)}
+        className="inline-flex h-8 items-center gap-1.5 rounded-xl border bg-card px-2.5 text-xs text-foreground shadow-xs shadow-border/40 outline-none transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/40 dark:shadow-none"
+      >
+        <span>{label}</span>
+        <ChevronDown className={`size-3.5 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
+      </button>
+      {open && (
+        <div
+          role="listbox"
+          aria-label={tr("排序", "Sort")}
+          className="absolute right-0 z-20 mt-1 min-w-32 rounded-xl border bg-popover/95 p-1 shadow-lg backdrop-blur-sm"
+        >
+          {SORTS.map((o) => {
+            const active = value === o.key
+            return (
+              <button
+                key={o.key}
+                type="button"
+                role="option"
+                aria-selected={active}
+                onClick={() => {
+                  if (o.key === value) onResort?.()
+                  else onChange(o.key)
+                  setOpen(false)
+                }}
+                className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition-colors ${
+                  active ? "bg-muted/70 font-medium text-foreground" : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+                }`}
+              >
+                <span>{o.label()}</span>
+                <Check className={`size-3.5 shrink-0 ${active ? "opacity-100" : "opacity-0"}`} aria-hidden />
+              </button>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function Tile({ label, value, sub, title }: {
   label: string
   value: string
@@ -168,7 +244,7 @@ function Tile({ label, value, sub, title }: {
   title?: string
 }) {
   return (
-    <div className="min-w-0 rounded-xl border bg-card px-3 py-2.5 text-left" title={title}>
+    <div className="min-w-0 rounded-2xl border bg-card px-3.5 py-2.5 text-left shadow-sm shadow-border/50 dark:shadow-none" title={title}>
       <div className="text-xs text-muted-foreground">{label}</div>
       <div className="tnum mt-0.5 truncate text-[15px] font-semibold leading-5">{value}</div>
       <div className="tnum truncate text-xs text-muted-foreground">{sub}</div>

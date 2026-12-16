@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { api, useNodes, type Node } from "@/lib/api"
 import { useLocalFarm } from "@/lib/farm-entry"
-import { applyFilter, readFilter, writeFilter, type ListFilter } from "@/lib/overview"
+import { applyFilter, matches, readFilter, sortNodes, writeFilter, type ListFilter, type SortKey } from "@/lib/overview"
 import { FarmIcon } from "@/components/FarmIcon"
 import { setLang, t as tr, useLang } from "@/lib/i18n"
 
@@ -62,42 +62,53 @@ const ComparePage = lazy(() => import("@/components/ComparePage").then((m) => ({
  */
 function DetailSkeleton({ hasConnections = false }: { hasConnections?: boolean }) {
   return (
-    <div className="space-y-4" aria-busy="true">
-      <div className="flex items-center gap-2">
-        <Skeleton className="size-6 shrink-0 rounded-[3px]" />
-        <Skeleton className="h-7 w-44" />
-      </div>
-      <div className="grid gap-x-6 gap-y-3 md:grid-cols-2 lg:grid-cols-3">
-        {(hasConnections ? [0, 1, 2, 3, 4, 5, 6, 7, 8] : [0, 1, 2, 3, 4, 5, 6]).map((i) => (
-          <div key={i} className="min-w-0">
-            <Skeleton className="h-4 w-12" />
-            <Skeleton className="h-5 w-28" />
+    <div className="space-y-3" aria-busy="true">
+      <div className="space-y-3">
+        <div className="flex items-center gap-2">
+          <Skeleton className="size-6 shrink-0 rounded-md" />
+          <Skeleton className="size-6 shrink-0 rounded-[3px]" />
+          <Skeleton className="h-7 w-44" />
+        </div>
+        <div className="rounded-2xl border bg-card px-4 py-3 shadow-lg shadow-border/60 dark:shadow-none">
+          {hasConnections && (
+            <div className="grid grid-cols-2 gap-x-6 gap-y-3.5 sm:grid-cols-3 lg:grid-cols-6">
+              {[0, 1, 2, 3, 4, 5].map((i) => (
+                <div key={i} className="min-w-0 space-y-1.5">
+                  <Skeleton className="h-4 w-12" />
+                  <Skeleton className="h-6 w-20" />
+                  <Skeleton className="h-4 w-24" />
+                </div>
+              ))}
+            </div>
+          )}
+          <div className={`grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3 lg:grid-cols-6 ${hasConnections ? "mt-3 border-t border-border/70 pt-3" : ""}`}>
+            {[0, 1, 2, 3, 4, 5].map((i) => (
+              <div key={i} className="min-w-0 space-y-1.5">
+                <Skeleton className="h-4 w-12" />
+                <Skeleton className="h-5 w-24" />
+              </div>
+            ))}
           </div>
-        ))}
+        </div>
       </div>
 
-      <div className="space-y-2 border-t pt-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-3">
         <div className="flex gap-1">
-          <Skeleton className="h-6 w-12" />
-          <Skeleton className="h-6 w-16" />
+          <Skeleton className="h-6 w-12 rounded-full" />
+          <Skeleton className="h-6 w-16 rounded-full" />
         </div>
         <div className="flex gap-1">
-          <Skeleton className="h-6 w-16" />
-          <Skeleton className="h-6 w-16" />
-          <Skeleton className="h-6 w-16" />
+          <Skeleton className="h-6 w-14 rounded-full" />
+          <Skeleton className="h-6 w-14 rounded-full" />
+          <Skeleton className="h-6 w-14 rounded-full" />
+          <Skeleton className="h-6 w-14 rounded-full" />
         </div>
       </div>
-      {/* 六张资源图（2026-10-30 起加「进程」、两列三排）：整页详情的默认页签就是它，所以骨架照它的高度来。
-          ★它是上面那个页签块的**兄弟**（真实页里也是），别嵌进去。
-          ★2026-10-16：这一层原来误用 `space-y-3`（真实页是 `space-y-5`，四张图就差 24px ——
-          恰好贴着护栏 ±24 的容差边缘没被照出来）；加第五张图后差额会到 32px，一并改对。 */}
-      <div className="grid gap-5 lg:grid-cols-2">
+      {/* 六张资源图（三列两排）：与真实页同源。 */}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
         {[0, 1, 2, 3, 4, 5].map((i) => (
-          // 每块都照**白卡**摆（正文里的 Panel 2026-10-15 起就是卡）：
-          // 卡壳 = rounded-2xl + 1px 描边 + px-4 py-3，里面 h4(16+mb8) + h-40 图，
-          // 合计 12+24+160+12+2 = 210px。高度不硬编码，跟着这几层自己长——改卡壳时两边一起改。
           <div key={i} className="rounded-2xl border bg-card px-4 py-3 shadow-lg shadow-border/60 dark:shadow-none">
-            <Skeleton className="mb-2 h-4 w-16" />
+            <Skeleton className="mb-2 h-4 w-20" />
             <Skeleton className="h-40 w-full" />
           </div>
         ))}
@@ -334,7 +345,26 @@ export default function App() {
   // 首页的搜索 / 筛选 / 排序（1.12.0，见 @/lib/overview）。状态挂在 App 上：点进详情再回来，
   // 筛选还在；同时镜像进列表页的查询串（replace，不塞历史条目），刷新与分享链接都带着它。
   const [filter, setFilter] = useState<ListFilter>(() => readFilter(location.search))
-  const filtered = useMemo(() => applyFilter(sorted, filter), [sorted, filter])
+  // 动态排序只按「选定排序那一刻」的快照固定顺序，后续 2 秒实时帧只刷新卡片数字、不让卡片来回跳位；
+  // 切换排序或再点当前排序项时重建快照（回到默认排序则清掉快照）。
+  const [sortOrder, setSortOrder] = useState<{ sort: SortKey; rank: Map<number, number> } | null>(null)
+  let activeRank = sortOrder?.sort === filter.sort ? sortOrder.rank : null
+  if (filter.sort !== "default" && sorted.length > 0 && !activeRank) {
+    const ranked = sortNodes(sorted, filter.sort)
+    activeRank = new Map(ranked.map((n, i) => [n.id, i]))
+    setSortOrder({ sort: filter.sort, rank: activeRank })
+  }
+  const filtered = useMemo(() => {
+    if (filter.sort === "default" || !activeRank) return applyFilter(sorted, filter)
+    const hasData = (n: Node) => Number(!!(n.online && n.metrics))
+    return sorted
+      .filter((n) => matches(n, filter))
+      .sort((a, b) => hasData(b) - hasData(a) || (activeRank.get(a.id) ?? Infinity) - (activeRank.get(b.id) ?? Infinity) || a.sort - b.sort || a.id - b.id)
+  }, [sorted, filter, activeRank])
+  const handleFilter = useCallback((next: ListFilter) => {
+    if (next.sort !== filter.sort || next.sort === "default") setSortOrder(null)
+    setFilter(next)
+  }, [filter.sort])
   useEffect(() => {
     if (route !== null) return
     const target = "/" + writeFilter(filter)
@@ -492,15 +522,25 @@ export default function App() {
           // 高度跟着卡片来 —— 2026-10-20 卡片改成「三格读数（CPU / 内存 / 存储）+ 第四格两行速率」、
           // 撤掉负载、整行上传下载与「网络」表名，流量行按参考站改成「左流量 ↕ 重置周期 ⟳ +
           // 右已用/额度」、列表改成 1440 三列之后，卡片在桌面上 ~336×186（底注行恒定占位），骨架取 186 去贴（见 tools/verify_card_form）。
-          <div className="card-grid">
-            {[0, 1, 2].map((i) => (
-              <Skeleton key={i} className="h-[186px] rounded-2xl" />
-            ))}
+          <div className="space-y-4">
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {[0, 1, 2, 3].map((i) => (
+                  <Skeleton key={i} className="h-[70px] rounded-2xl" />
+                ))}
+              </div>
+              <Skeleton className="h-8 w-full rounded-xl" />
+            </div>
+            <div className="card-grid">
+              {[0, 1, 2, 3, 4, 5].map((i) => (
+                <Skeleton key={i} className="h-[186px] rounded-2xl" />
+              ))}
+            </div>
           </div>
         ) : (
           <>
             {sorted.length > 0 && (
-              <Overview nodes={sorted} filter={filter} onChange={setFilter} shown={filtered.length} onCompare={() => go("compare")} />
+              <Overview nodes={sorted} filter={filter} onChange={handleFilter} onResort={() => setSortOrder(null)} shown={filtered.length} onCompare={() => go("compare")} />
             )}
             <NodeList
               nodes={filtered}

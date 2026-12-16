@@ -18,24 +18,39 @@ export function LatencyHeatmap({ series }: {
     <section className="rounded-2xl border bg-card px-4 py-3 text-card-foreground shadow-lg shadow-border/60 dark:shadow-none">
       <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
         <h3 className="text-xs font-medium text-muted-foreground">{tr("按小时分布（本地时间）", "By hour (local time)")}</h3>
-        <div className="flex rounded-md border p-0.5 text-xs" role="group" aria-label={tr("热力图显示", "Heatmap metric")}>
+        <div className="flex rounded-lg border bg-muted/60 p-0.5 text-xs" role="group" aria-label={tr("热力图显示", "Heatmap metric")}>
           {(["loss", "latency"] as const).map((k) => (
             <button
               key={k}
               type="button"
               aria-pressed={mode === k}
               onClick={() => setMode(k)}
-              className={`rounded px-2 py-0.5 ${mode === k ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground"}`}
+              className={`rounded-md px-2 py-0.5 transition-colors ${
+                mode === k ? "bg-card font-medium text-foreground shadow-sm ring-1 ring-border/70" : "text-muted-foreground hover:text-foreground"
+              }`}
             >
               {k === "loss" ? tr("丢包", "Loss") : tr("延迟", "Latency")}
             </button>
           ))}
         </div>
-        <span className="text-[11px] text-muted-foreground">
-          {mode === "loss"
-            ? tr("绿＝不丢，越红丢得越多（30% 以上最红）", "Green = no loss, redder = more loss (30%+ is darkest)")
-            : tr("每张图内从快（绿）到慢（红）", "Within each map: fast (green) to slow (red)")}
-        </span>
+        <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+          <span className="inline-flex items-center gap-1">
+            <span>{mode === "loss" ? tr("0%", "0%") : tr("快", "Fast")}</span>
+            <span className="inline-flex items-center gap-0.5" aria-hidden>
+              {(mode === "loss"
+                ? [lossTint(0), lossTint(5), lossTint(12), lossTint(20), lossTint(30)]
+                : [0, 1, 2, 3, 4].map((i) => latencyHeat(i, [0, 4]))
+              ).map((bg, i) => (
+                <span key={i} className="inline-block size-2.5 rounded-[2px]" style={{ background: bg }} />
+              ))}
+            </span>
+            <span>{mode === "loss" ? tr("30%+", "30%+") : tr("慢", "Slow")}</span>
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="inline-block size-2.5 rounded-[2px] bg-muted/50 ring-1 ring-border/40" aria-hidden />
+            {tr("无数据", "No data")}
+          </span>
+        </div>
       </div>
       <div className="grid gap-x-6 gap-y-4 lg:grid-cols-2 xl:grid-cols-3">
         {grids.map(({ id, name, color, grid }) => {
@@ -78,7 +93,7 @@ function Row({ label, row, name, mode, span }: {
           ? undefined
           : mode === "loss"
             ? (c.loss === null ? undefined : lossTint(c.loss))
-            : c.median === null ? "oklch(0.62 0.2 25 / 1)" : span ? latencyHeat(c.median, span) : undefined
+            : c.median === null ? "var(--destructive)" : span ? latencyHeat(c.median, span) : undefined
         return (
           <span
             key={h}

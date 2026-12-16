@@ -76,7 +76,7 @@ export function ChartTooltip({
   const shown = narrow && capNarrow ? ordered.slice(0, capNarrow) : ordered
 
   return (
-    <div className="pointer-events-none max-w-[70vw] rounded-lg border bg-popover px-2 py-1.5 text-[11px] leading-tight shadow-md">
+    <div className="pointer-events-none max-w-[70vw] rounded-xl border bg-popover/95 px-2.5 py-2 text-[11px] leading-tight shadow-md backdrop-blur-sm">
       {/* 时间戳自己格式化：默认 tooltip 的标题在这套样式里字号偏大，而且 hub 给的是秒。 */}
       <div className="mb-1 text-muted-foreground">{STAMP.format(Number(label))}</div>
       <ul className="space-y-px">

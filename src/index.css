@@ -82,6 +82,14 @@
      有 4.73:1、看着达标，压到那层底上只剩 3.98:1（12px 小字 AA 要 4.5）。压到 0.54 之后
      白卡 5.58:1 / 12% 底上 4.69:1，红点与徽章仍共用同一支红，颜色不散。 */
   --down: oklch(0.54 0.19 25);
+  --card-hover: oklch(0.985 0.001 106);
+  --loss-0: oklch(0.58 0.16 145);
+  --loss-1: oklch(0.60 0.15 225);
+  --loss-2: oklch(0.54 0.19 260);
+  --loss-3: oklch(0.50 0.21 290);
+  --loss-4: oklch(0.53 0.21 320);
+  --loss-5: oklch(0.56 0.21 355);
+  --loss-6: oklch(0.54 0.21 25);
 }
 
 .dark {
@@ -148,6 +156,14 @@
   --warn-ink: oklch(0.78 0.14 70);
   /* 与亮色同一份色相，只抬亮度。 */
   --down: oklch(0.7 0.17 25);
+  --card-hover: oklch(0.255 0.0045 85);
+  --loss-0: oklch(0.74 0.16 145);
+  --loss-1: oklch(0.76 0.14 220);
+  --loss-2: oklch(0.73 0.16 255);
+  --loss-3: oklch(0.73 0.17 290);
+  --loss-4: oklch(0.75 0.18 320);
+  --loss-5: oklch(0.74 0.18 355);
+  --loss-6: oklch(0.70 0.18 25);
 }
 
 @theme inline {
@@ -190,6 +206,7 @@
   --color-warn: var(--warn);
   --color-warn-ink: var(--warn-ink);
   --color-down: var(--down);
+  --color-card-hover: var(--card-hover);
 }
 
 @layer base {
