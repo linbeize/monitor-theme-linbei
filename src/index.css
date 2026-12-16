@@ -339,13 +339,80 @@ body::after {
   );
 }
 
+/* 预设背景样式（由 <html data-bg="..."> 驱动，未设或 aurora 时沿用上面默认北境轻风景） */
+html[data-bg="none"] body::before,
+html[data-bg="none"] body::after {
+  display: none;
+}
+
+html[data-bg="mesh"] body::before {
+  background:
+    radial-gradient(62% 55% at 12% 10%, oklch(0.91 0.06 45 / 0.55) 0%, transparent 72%),
+    radial-gradient(58% 58% at 88% 14%, oklch(0.90 0.06 205 / 0.50) 0%, transparent 72%),
+    radial-gradient(65% 60% at 52% 94%, oklch(0.92 0.05 150 / 0.45) 0%, transparent 74%);
+}
+html[data-bg="mesh"] body::after,
+html[data-bg="ocean"] body::after,
+html[data-bg="sunset"] body::after {
+  display: none;
+}
+html.dark[data-bg="mesh"] body::before {
+  background:
+    radial-gradient(62% 55% at 14% 12%, oklch(0.32 0.09 165 / 0.48) 0%, transparent 72%),
+    radial-gradient(58% 58% at 86% 16%, oklch(0.28 0.09 255 / 0.48) 0%, transparent 72%),
+    radial-gradient(65% 60% at 52% 94%, oklch(0.27 0.08 310 / 0.42) 0%, transparent 74%);
+}
+
+html[data-bg="ocean"] body::before {
+  background:
+    radial-gradient(80% 60% at 85% 0%, oklch(0.89 0.06 205 / 0.55) 0%, transparent 70%),
+    linear-gradient(165deg, oklch(0.97 0.015 215) 0%, oklch(0.94 0.03 210) 55%, oklch(0.92 0.035 190) 100%);
+}
+html.dark[data-bg="ocean"] body::before {
+  background:
+    radial-gradient(75% 55% at 82% 8%, oklch(0.30 0.08 210 / 0.55) 0%, transparent 70%),
+    linear-gradient(165deg, oklch(0.15 0.02 230) 0%, oklch(0.18 0.035 220) 58%, oklch(0.16 0.03 195) 100%);
+}
+
+html[data-bg="sunset"] body::before {
+  background:
+    radial-gradient(65% 55% at 18% 8%, oklch(0.90 0.08 42 / 0.55) 0%, transparent 72%),
+    radial-gradient(65% 55% at 88% 18%, oklch(0.89 0.06 340 / 0.45) 0%, transparent 72%),
+    linear-gradient(180deg, oklch(0.98 0.01 60) 0%, oklch(0.95 0.025 25) 100%);
+}
+html.dark[data-bg="sunset"] body::before {
+  background:
+    radial-gradient(65% 55% at 18% 10%, oklch(0.30 0.10 35 / 0.50) 0%, transparent 72%),
+    radial-gradient(65% 55% at 86% 20%, oklch(0.28 0.09 315 / 0.48) 0%, transparent 72%),
+    linear-gradient(180deg, oklch(0.15 0.015 20) 0%, oklch(0.17 0.025 320) 100%);
+}
+
+html[data-bg="grid"] body::before {
+  background-image: radial-gradient(circle, oklch(0.55 0.01 60 / 0.18) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+html[data-bg="grid"] body::after {
+  background: radial-gradient(75% 60% at 50% 0%, oklch(0.99 0.005 90 / 0.45) 0%, transparent 75%);
+}
+html.dark[data-bg="grid"] body::before {
+  background-image: radial-gradient(circle, oklch(0.85 0.01 85 / 0.13) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+html.dark[data-bg="grid"] body::after {
+  background: radial-gradient(75% 60% at 50% 0%, oklch(0.24 0.02 220 / 0.25) 0%, transparent 75%);
+}
+
+html[data-bg="custom"] body::before {
+  background: var(--bg-custom-image) center center / cover no-repeat;
+}
+
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .bg-card {
+  html:not([data-glass="off"]):not([data-bg="none"]) .bg-card {
     background-color: oklch(1 0 0 / 0.78);
     -webkit-backdrop-filter: blur(12px);
     backdrop-filter: blur(12px);
   }
-  .dark .bg-card {
+  html.dark:not([data-glass="off"]):not([data-bg="none"]) .bg-card {
     background-color: oklch(0.22 0.004 85 / 0.76);
   }
 }

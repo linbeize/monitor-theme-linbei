@@ -8,8 +8,10 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { api, useNodes, type Node } from "@/lib/api"
 import { useLocalFarm } from "@/lib/farm-entry"
 import { applyFilter, matches, readFilter, sortNodes, writeFilter, type ListFilter, type SortKey } from "@/lib/overview"
+import { BackgroundMenu } from "@/components/BackgroundMenu"
 import { FarmIcon } from "@/components/FarmIcon"
 import { setLang, t as tr, useLang } from "@/lib/i18n"
+import { useBackground, useThemeConfig } from "@/lib/theme-config"
 
 type Me = {
   authed: boolean
@@ -241,8 +243,11 @@ function useTheme() {
 }
 
 export default function App() {
-  // 明暗：默认跟访客的系统走，访客点过顶栏那枚图标就以他记下的为准（1.6.0 起没有设置项）。
+  // 明暗：默认跟访客的系统走，访客点过顶栏那枚图标就以他记下的为准。
   const [dark, toggleTheme] = useTheme()
+  // 背景外观：Hub 后台主题设置 + 访客顶栏本地切换预览。
+  const siteConfig = useThemeConfig()
+  const bg = useBackground(siteConfig, dark)
   // 语言（1.14.0）：订阅在这里，语言一变整棵树重渲染、各处 tr() 现取（见 @/lib/i18n）。
   const lang = useLang()
   // 顶栏那枚入口图标（1.25.0 起没有设置项）：挂载即探一次本站约定的 `/chicken/`，
@@ -465,6 +470,7 @@ export default function App() {
               </a>
             </Button>
           )}
+          <BackgroundMenu config={bg.config} hasOverride={bg.hasOverride} onChange={bg.update} onReset={bg.reset} />
           <Button
             variant="ghost"
             size="icon"

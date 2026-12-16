@@ -2,7 +2,50 @@
   "name": "linbei",
   "short": "linbei",
   "description": "读数、流量与价格一眼看全；详情页的图表可交互，连 TCP / UDP 连接数都有曲线。",
-  "version": "1.19.1",
+  "version": "1.20.0",
   "author": "linbeize",
-  "url": "https://github.com/linbeize/monitor-theme-linbei"
+  "url": "https://github.com/linbeize/monitor-theme-linbei",
+  "config": [
+    {
+      "type": "title",
+      "label": "背景外观"
+    },
+    {
+      "type": "select",
+      "key": "bgPreset",
+      "label": "背景样式",
+      "default": "aurora",
+      "options": [
+        { "value": "aurora", "label": "北境轻风景（默认）" },
+        { "value": "none", "label": "纯色极简（无背景）" },
+        { "value": "mesh", "label": "柔光弥散（晨曦 / 极夜）" },
+        { "value": "ocean", "label": "静谧海雾（蔚蓝 / 深海）" },
+        { "value": "sunset", "label": "暮色晚霞（落日 / 紫夜）" },
+        { "value": "grid", "label": "极简点阵（图纸质感）" },
+        { "value": "custom", "label": "自定义背景图" }
+      ],
+      "help": "全站默认背景；访客也可在页面顶栏临时切换本地预览。"
+    },
+    {
+      "type": "string",
+      "key": "bgCustomUrl",
+      "label": "自定义背景图（亮色 / 通用）",
+      "default": "",
+      "help": "背景样式选「自定义背景图」时生效，支持 https://、http:// 或本站路径（如 /bg.webp）。"
+    },
+    {
+      "type": "string",
+      "key": "bgCustomDarkUrl",
+      "label": "自定义背景图（暗色，可选）",
+      "default": "",
+      "help": "留空则暗色模式复用上方图片并自动叠加暗色遮罩。"
+    },
+    {
+      "type": "boolean",
+      "key": "cardGlass",
+      "label": "卡片轻磨砂透明",
+      "default": true,
+      "help": "有背景时卡片呈半透明磨砂质感；关闭后为纯色卡片。"
+    }
+  ]
 }
